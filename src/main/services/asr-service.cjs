@@ -35,6 +35,7 @@ function createTranscriber({
   parakeetServer,
   onParakeetServerFallback,
   onLanguageFallback = () => {},
+  onLanguageFallbackFailed = () => {},
   whisperTranscribe = transcribeWav,
   parakeetTranscribe = transcribeParakeetWav,
   exists = fileExists,
@@ -60,6 +61,8 @@ function createTranscriber({
     } catch (error) {
       if (error?.name === "AbortError" || options.signal?.aborted) throw error;
       // A failed retry should not lose the dictation; keep Parakeet's text.
+      // Report it: a silent failure here hid a missing Whisper engine for weeks.
+      onLanguageFallbackFailed(error, fallbackProfile);
       return result;
     }
   };

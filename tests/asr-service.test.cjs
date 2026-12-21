@@ -88,16 +88,22 @@ test("mantém o texto do Parakeet quando não há Whisper instalado", async () =
   assert.equal(events[0].fallbackProfile, null);
 });
 
-test("mantém o texto do Parakeet quando o Whisper falha", async () => {
+test("mantém o texto do Parakeet e avisa quando o Whisper falha", async () => {
+  const failures = [];
   const transcribe = createTranscriber({
     parakeetTranscribe: async () => ({ text: DRIFTED }),
     whisperTranscribe: async () => {
-      throw new Error("whisper quebrou");
+      const error = new Error("whisper quebrou");
+      error.code = "WHISPER_CLI_MISSING";
+      throw error;
     },
     exists: installed("ggml-medium-q5_0.bin"),
+    onLanguageFallbackFailed: (error, profile) =>
+      failures.push({ code: error.code, profile }),
   });
   const result = await transcribe({ profile: "parakeet", modelsDir: "C:\\models" });
   assert.equal(result.text, DRIFTED);
+  assert.deepEqual(failures, [{ code: "WHISPER_CLI_MISSING", profile: "standard" }]);
 });
 
 test("cancelar durante a retranscrição não cola o texto do Parakeet", async () => {

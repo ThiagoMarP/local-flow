@@ -115,6 +115,12 @@ const transcribeDictation = createTranscriber({
   onParakeetServerFallback: (error) =>
     logger?.warn("parakeet_server_fallback", { reason: error.message }),
   onLanguageFallback: (counts) => logger?.warn("parakeet_language_fallback", counts),
+  // Only the error code: a Whisper failure message can carry transcribed text.
+  onLanguageFallbackFailed: (error, fallbackProfile) =>
+    logger?.error("parakeet_language_fallback_failed", {
+      code: error?.code || error?.name || "UNKNOWN",
+      fallbackProfile,
+    }),
 });
 
 const hasSingleInstanceLock = automatedRun

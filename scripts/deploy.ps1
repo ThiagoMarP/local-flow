@@ -9,6 +9,21 @@ function Write-NoBom($path, $content) {
   [System.IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding $false))
 }
 
+# native/whisper fica fora do git. Sem estes arquivos o instalador sai sem o
+# Whisper e a retranscricao em portugues falha calada no app instalado.
+$required = @(
+  "native\whisper\whisper-cli.exe",
+  "native\whisper\whisper.dll",
+  "native\whisper\ggml.dll",
+  "native\whisper\ggml-base.dll",
+  "native\whisper\ggml-cpu-x64.dll",
+  "native\parakeet\bin\nemo-speech.exe"
+)
+$missing = $required | Where-Object { -not (Test-Path (Join-Path $root $_)) }
+if ($missing) {
+  throw "Motor nativo ausente: $($missing -join ', '). Rode scripts\setup-whisper.ps1 antes do deploy."
+}
+
 Write-Host "[1/6] Encerrando o Local Flow (se estiver aberto)..."
 Get-Process -Name "Local Flow" -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
