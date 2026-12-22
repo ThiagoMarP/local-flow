@@ -491,11 +491,11 @@ strong {
   color: var(--ink);
 }
 
-.button.primary:hover {
+.button.primary:hover:not(:disabled) {
   background: #fff;
 }
 
-.button.primary:active {
+.button.primary:active:not(:disabled) {
   background: #c9d6fb;
 }
 
@@ -504,7 +504,7 @@ strong {
   color: #1d0409;
 }
 
-.button.stop:hover {
+.button.stop:hover:not(:disabled) {
   background: #ff8792;
 }
 
@@ -513,7 +513,7 @@ strong {
   background: rgba(22, 31, 64, 0.72);
 }
 
-.button.secondary:hover {
+.button.secondary:hover:not(:disabled) {
   background: rgba(36, 50, 98, 0.86);
 }
 
@@ -521,26 +521,30 @@ strong {
   color: var(--text-2);
 }
 
-.button.ghost:hover {
+.button.ghost:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
 
-.button.danger:hover,
+.button.danger:hover:not(:disabled),
 .button.danger.is-armed,
-.icon-button.danger:hover,
+.icon-button.danger:hover:not(:disabled),
 .icon-button.danger.is-armed {
   background: rgba(255, 107, 122, 0.16);
   color: #ffb3bb;
 }
 
 .button.is-done,
-.icon-button.is-done {
+.button.is-done:hover:not(:disabled),
+.icon-button.is-done,
+.icon-button.is-done:hover:not(:disabled) {
   color: var(--cyan);
 }
 
 .button.is-failed,
-.icon-button.is-failed {
+.button.is-failed:hover:not(:disabled),
+.icon-button.is-failed,
+.icon-button.is-failed:hover:not(:disabled) {
   color: #ffb3bb;
 }
 
@@ -578,7 +582,7 @@ strong {
   transition: background-color var(--quick), color var(--quick);
 }
 
-.icon-button:hover {
+.icon-button:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
