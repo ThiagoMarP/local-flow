@@ -4,19 +4,9 @@
 // covers the living logo on Início (electrons run and light the orbit behind
 // them), the mark in the title bar and the app icon, which
 // scripts/make-icon.mjs renders size by size.
+import { bayerAt, ramp } from "./pixels.js";
+
 const TAU = Math.PI * 2;
-
-const BAYER = Float32Array.from(
-  [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
-  (value) => (value + 0.5) / 16,
-);
-
-// Little-endian RGBA, one 32-bit write per cell.
-function packed(hex) {
-  const value = parseInt(hex.slice(1), 16);
-  return (255 << 24 | (value & 255) << 16 | (value & 0xff00) | value >> 16) >>> 0;
-}
-const ramp = (...colors) => Uint32Array.from(colors, packed);
 
 // Dark to bright, per hue. A cell takes its hue from where it sits on the mark
 // (violet on the left, blue in between, cyan at the top right) and its step
@@ -48,7 +38,6 @@ export const RESTING_ANGLE = 0.72;
 const clamp = (value) => Math.max(0, Math.min(1, value));
 const pick = (colors, amount) =>
   colors[Math.max(0, Math.min(colors.length - 1, Math.floor(amount)))];
-const bayerAt = (x, y) => BAYER[((y & 3) << 2) + (x & 3)];
 
 function frameOf(size) {
   const mark = size * MARK;

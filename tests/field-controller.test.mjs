@@ -150,6 +150,24 @@ test("as células têm um número inteiro de pixels da tela em qualquer escala",
   assert.equal(atom.width % 2, 0);
 });
 
+test("num monitor grande as células crescem em vez de se multiplicarem", () => {
+  const { view, backdrop } = start();
+  const at = (width, height) => {
+    Object.assign(view, { innerWidth: width, innerHeight: height });
+    view.listeners.resize();
+    view.advance(50);
+    return { cells: backdrop.width * backdrop.height, cell: parseFloat(backdrop.style.width) / backdrop.width };
+  };
+  assert.equal(at(880, 720).cell, 5);
+  assert.equal(at(1440, 810).cell, 5);
+  for (const [width, height] of [[2560, 1400], [3840, 2160]]) {
+    const { cells, cell } = at(width, height);
+    assert.ok(cells <= 62_000, `${width}: ${cells} células`);
+    assert.ok(cell > 5);
+    assert.ok(parseFloat(backdrop.style.width) >= width);
+  }
+});
+
 test("a luz corre para dentro ao transcrever e nunca acumula", () => {
   const motion = createMotion();
   motion.setState("processing");

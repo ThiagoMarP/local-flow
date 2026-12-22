@@ -5,11 +5,13 @@ import { buildNoiseTable, createView, moodFor, paintField } from "../src/rendere
 // The panel at its default size, in cells of 5 px.
 const COLS = 176;
 const ROWS = 144;
+const CARDS = 94;
+const FADE = { edge: CARDS, reach: 18, amount: 0.8 };
 const view = createView({
   cols: COLS,
   rows: ROWS,
   focus: { x: 107, y: 45, rx: 38, ry: 34 },
-  fade: { from: 76, to: 112, amount: 0.8 },
+  fade: FADE,
 });
 
 function paint({ state = "idle", scene = 1, ...motion } = {}) {
@@ -58,6 +60,40 @@ test("o campo se apaga atrás dos cartões", () => {
   const above = average(pixels, (x, y) => y < 40 && x < 60);
   const behind = average(pixels, (x, y) => y > 115);
   assert.ok(behind < above / 2, `${behind.toFixed(1)} atrás, ${above.toFixed(1)} em cima`);
+});
+
+// As linhas claras são da tela: não passam por trás da barra lateral, dos
+// cartões nem das outras páginas.
+test("os filamentos ficam só no Início, fora da barra e dos cartões", () => {
+  const SIDEBAR = 40;
+  const beside = createView({
+    cols: COLS, rows: ROWS,
+    focus: { x: 107, y: 45, rx: 38, ry: 34 }, fade: FADE, aside: SIDEBAR,
+  });
+  const lines = (scene, { veins = 0, ring = 0 }) => {
+    const pixels = new Uint32Array(COLS * ROWS);
+    const mood = moodFor("processing");
+    paintField(pixels, beside, scene, {
+      flow: 60, drift: 21, pull: mood.pull, gain: mood.gain, veins, level: 0, ring, red: false,
+    });
+    return pixels;
+  };
+  // O que muda entre com e sem filamentos (ou anel) são eles.
+  const changed = (scene, light) => {
+    const [with_, without] = [lines(scene, light), lines(scene, {})];
+    const places = [];
+    with_.forEach((pixel, index) => {
+      if (pixel !== without[index]) places.push([index % COLS, Math.floor(index / COLS)]);
+    });
+    return places;
+  };
+  for (const light of [{ veins: moodFor("processing").veins }, { ring: 0.7 }]) {
+    const home = changed(1, light);
+    assert.ok(home.length > 100, `${home.length} células acesas`);
+    assert.deepEqual(home.filter(([x]) => x < SIDEBAR), []);
+    assert.deepEqual(home.filter(([, y]) => y >= CARDS), []);
+    assert.deepEqual(changed(0, light), []);
+  }
 });
 
 test("nas outras telas a luz fica só no canto de cima", () => {

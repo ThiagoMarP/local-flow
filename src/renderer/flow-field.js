@@ -7,6 +7,8 @@
 // One canvas pixel is one cell; CSS scales it up without smoothing. That keeps
 // a frame under 2 ms of plain CPU work (no WebGL), because Parakeet and this
 // window share the integrated GPU.
+import { BAYER, ramp } from "./pixels.js";
+
 const TABLE = 256;
 const TABLE_MASK = TABLE - 1;
 const WARP_STEP = 4;
@@ -18,28 +20,17 @@ const VIOLET_FROM = 0.65;
 // Side of a cell, in CSS pixels.
 export const CELL = 5;
 
-// Ordered dithering, the same matrix the capsule uses.
-const BAYER = Float32Array.from(
-  [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
-  (value) => (value + 0.5) / 16,
-);
-
-const CLOUD_BLUE = ["#03050f", "#050818", "#080d26", "#0d1538", "#141f4e", "#1b2b67", "#24387f"];
-const CLOUD_VIOLET = ["#03050f", "#070819", "#0f0d2a", "#19133f", "#251b58", "#322472", "#40308c"];
-const VEIN_BLUE = ["#2f7ff2", "#7cc4ff", "#d6efff"];
-const VEIN_VIOLET = ["#7a4df0", "#b79bff", "#ece2ff"];
-const VEIN_RED = ["#d8344c", "#ff7d8c", "#ffd9dd"];
-
-// Little-endian RGBA, so a whole cell is one 32-bit write.
-function packed(hex) {
-  const value = parseInt(hex.slice(1), 16);
-  return (255 << 24 | (value & 255) << 16 | (value & 0xff00) | value >> 16) >>> 0;
-}
-const pack = (colors) => Uint32Array.from(colors, packed);
+// Dark to bright, blue first and violet second.
 const COLORS = {
-  cloud: [pack(CLOUD_BLUE), pack(CLOUD_VIOLET)],
-  vein: [pack(VEIN_BLUE), pack(VEIN_VIOLET)],
-  red: pack(VEIN_RED),
+  cloud: [
+    ramp("#03050f", "#050818", "#080d26", "#0d1538", "#141f4e", "#1b2b67", "#24387f"),
+    ramp("#03050f", "#070819", "#0f0d2a", "#19133f", "#251b58", "#322472", "#40308c"),
+  ],
+  vein: [
+    ramp("#2f7ff2", "#7cc4ff", "#d6efff"),
+    ramp("#7a4df0", "#b79bff", "#ece2ff"),
+  ],
+  red: ramp("#d8344c", "#ff7d8c", "#ffd9dd"),
 };
 
 // What each state does to the field. `gain` is the light of the clouds and
@@ -48,7 +39,7 @@ const COLORS = {
 // it), in cells.
 const MOODS = {
   off: { gain: 0.3, veins: 0.12, speed: 0, drift: 0, pull: 0 },
-  idle: { gain: 0.82, veins: 0.8, speed: 0.6, drift: 0.4, pull: 0 },
+  idle: { gain: 0.86, veins: 0.9, speed: 0.6, drift: 0.4, pull: 0 },
   recording: { gain: 0.92, veins: 0.84, speed: 1.3, drift: 0.7, pull: 0 },
   processing: { gain: 0.9, veins: 0.8, speed: 1.9, drift: 0, pull: 36 },
   revising: { gain: 0.9, veins: 0.78, speed: 1.6, drift: -0.6, pull: -20 },
@@ -150,15 +141,21 @@ function noiseTables() {
 
 // Everything about the picture that only changes with the layout: how far each
 // cell is from the clearing (where the hero's text sits) and from the light of
-// the inner pages, and where the field dissolves above the cards. All in cells.
-export function createView({ cols, rows, focus, fade = null }) {
+// the inner pages, and where the field dissolves around the edge of the cards.
+// `aside` is how many columns the sidebar covers. All in cells.
+export function createView({ cols, rows, focus, fade = null, aside = 0 }) {
   const count = cols * rows;
   const distance = new Float32Array(count);
   const corner = new Float32Array(count);
+  // How much of the clouds and of the filaments is left in each row.
   const floor = new Float32Array(rows).fill(1);
+  const lineFloor = new Float32Array(rows).fill(1);
   const diagonal = Math.hypot(cols, rows);
   for (let y = 0; y < rows; y++) {
-    if (fade) floor[y] = 1 - smooth(fade.from, fade.to, y) * fade.amount;
+    if (fade) {
+      floor[y] = 1 - smooth(fade.edge - fade.reach, fade.edge + fade.reach, y) * fade.amount;
+      lineFloor[y] = 1 - smooth(fade.edge - fade.reach, fade.edge, y);
+    }
     for (let x = 0; x < cols; x++) {
       const index = y * cols + x;
       distance[index] = Math.hypot((x - focus.x) / focus.rx, (y - focus.y) / focus.ry);
@@ -171,9 +168,11 @@ export function createView({ cols, rows, focus, fade = null }) {
     cols,
     rows,
     focus,
+    aside,
     distance,
     corner,
     floor,
+    lineFloor,
     // The ridge values of the row above, to find where a contour crosses.
     above: new Float32Array(cols),
     warpCols,
@@ -207,9 +206,9 @@ function sampleSlowFields(view, { flow, level }) {
 // `scene` goes from 0 (a corner of light, inner pages) to 1 (full field,
 // Início). `motion`: { flow, drift, pull, gain, veins, level, ring, red }.
 export function paintField(pixels, view, scene, motion) {
-  const { cols, rows, focus, distance, corner, floor, above, warpCols, warpX, warpY, hue } = view;
+  const { cols, rows, focus, aside, distance, corner, floor, lineFloor, above, warpCols, warpX, warpY, hue } = view;
   const [ridges, clouds] = noiseTables();
-  const { flow, drift, pull, level, ring } = motion;
+  const { flow, drift, pull, level } = motion;
   sampleSlowFields(view, motion);
 
   const cloudBlue = COLORS.cloud[0];
@@ -217,9 +216,12 @@ export function paintField(pixels, view, scene, motion) {
   const lastCloud = cloudBlue.length - 1;
   const veinBlue = motion.red ? COLORS.red : COLORS.vein[0];
   const veinViolet = motion.red ? COLORS.red : COLORS.vein[1];
-  const veins = motion.veins * (1 + level * 0.8);
+  // Lines and rings belong to Início: under the titles and lists of the other
+  // pages there is only the glow of the clouds.
+  const veins = motion.veins * (1 + level * 0.8) * scene;
+  const ring = motion.ring * scene;
   const gain = motion.gain * (1 + level * 0.35);
-  const ringAt = 0.9 + (1 - ring) * 3.4;
+  const ringAt = 0.9 + (1 - motion.ring) * 3.4;
   const base = cloudBlue[0];
   above.fill(-1);
 
@@ -229,6 +231,7 @@ export function paintField(pixels, view, scene, motion) {
     const bayerRow = (y & 3) << 2;
     const dy = (y - focus.y) / focus.ry;
     const depth = floor[y];
+    const lineDepth = lineFloor[y];
     let left = -1;
     for (let x = 0; x < cols; x++) {
       const index = y * cols + x;
@@ -269,8 +272,6 @@ export function paintField(pixels, view, scene, motion) {
 
       // However the clouds drift, the corner itself is never left dark.
       if (scene < 1) cloud += (1 - scene) * quiet * 0.24;
-      const ridge = sample(ridges, px * 1.5 + ox * 1.25, py * 1.7 + oy * 1.25 + flow * 0.6);
-      const top = above[x];
       const bayer = BAYER[bayerRow + (x & 3)];
       const violet = hue[cell] + (hue[cell + 1] - hue[cell]) * fx + (bayer - 0.5) * 0.1 > VIOLET_FROM;
 
@@ -278,26 +279,38 @@ export function paintField(pixels, view, scene, motion) {
       // level is crossed against its left or upper neighbour, so a line stays
       // one cell wide however steep the noise is. Where the clouds thin out it
       // loses cells to the dither and ends as a dotted trail.
-      const density = smooth(0.32, 0.7, cloud);
+      //
+      // None of it where there is something to read: the clouds may reach into
+      // the clearing and under the cards, the lines stop before the words.
+      const lines = x < aside
+        ? 0
+        : veins * mask * lineDepth * smooth(0.84, 1.06, away + (cloud - 0.5) * 0.12);
       let vein = 0;
-      if (left >= 0 && top >= 0) {
-        if (ridge > 0.5 !== left > 0.5 || ridge > 0.5 !== top > 0.5) {
-          vein = (0.2 + density * 1.15) * veins * mask;
-        } else if (
-          density > 0.45 &&
-          (ridge > 0.585 !== left > 0.585 || ridge > 0.585 !== top > 0.585)
-        ) {
-          vein = (density - 0.25) * 0.95 * veins * mask;
+      if (lines < 0.01) {
+        left = above[x] = -1;
+      } else {
+        const ridge = sample(ridges, px * 1.5 + ox * 1.25, py * 1.7 + oy * 1.25 + flow * 0.6);
+        const top = above[x];
+        const density = smooth(0.32, 0.7, cloud);
+        if (left >= 0 && top >= 0) {
+          if (ridge > 0.5 !== left > 0.5 || ridge > 0.5 !== top > 0.5) {
+            vein = (0.2 + density * 1.15) * lines;
+          } else if (
+            density > 0.45 &&
+            (ridge > 0.585 !== left > 0.585 || ridge > 0.585 !== top > 0.585)
+          ) {
+            vein = (density - 0.25) * 0.95 * lines;
+          }
+        }
+        left = above[x] = ridge;
+        // The densest clouds glow through as a checkerboard.
+        if (cloud > 0.62 && ridge > 0.5) {
+          vein += smooth(0.62, 0.86, cloud) * smooth(0.5, 0.68, ridge) * 0.72 * lines;
         }
       }
-      left = above[x] = ridge;
-      // The densest clouds glow through as a checkerboard.
-      if (cloud > 0.62 && ridge > 0.5) {
-        vein += smooth(0.62, 0.86, cloud) * smooth(0.5, 0.68, ridge) * 0.72 * veins * mask;
-      }
-      if (ring > 0) {
+      if (ring > 0 && x >= aside) {
         const wave = Math.abs(away - ringAt) * 3.2;
-        if (wave < 1) vein += (1 - wave) * ring * 1.3;
+        if (wave < 1) vein += (1 - wave) * ring * lineDepth * 1.3;
       }
 
       if (vein > 0.16 + bayer * 0.44) {

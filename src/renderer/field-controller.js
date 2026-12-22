@@ -3,11 +3,15 @@
 // when nobody is looking. flow-field.js and atom.js do the drawing.
 import { RESTING_ANGLE, paintAtom, paintSmallAtom } from "./atom.js";
 import { CELL, createView, moodFor, paintField } from "./flow-field.js";
+import { createSurface } from "./pixels.js";
 
 const WORKING = new Set(["requesting", "recording", "processing", "revising", "discarding"]);
 // Radians per second of the electrons.
 const ORBIT_SPEED = { off: 0, idle: 0.8, recording: 1.7, processing: 3.2, revising: 2.4, success: 1.4, error: 0.3 };
 const ATOM_CELL = 2.5;
+// On a big monitor the cells grow instead of multiplying: it is the same
+// picture and a frame costs the same as on a laptop.
+const MAX_CELLS = 60_000;
 const RING_SECONDS = 0.9;
 const RED_SECONDS = 1.6;
 const SCENE_SECONDS = 0.45;
@@ -128,29 +132,11 @@ export function atomLook(mood, { angle, level }) {
 // show cells of different widths.
 const cellSize = (size, ratio) => Math.max(1, Math.round(size * ratio)) / ratio;
 
-function createSurface(canvas) {
-  const context = canvas.getContext("2d");
-  let image = null;
-  return {
-    pixels: null,
-    resize(cols, rows, cell) {
-      canvas.style.width = `${cols * cell}px`;
-      canvas.style.height = `${rows * cell}px`;
-      if (image && canvas.width === cols && canvas.height === rows) return;
-      canvas.width = cols;
-      canvas.height = rows;
-      image = context.createImageData(cols, rows);
-      this.pixels = new Uint32Array(image.data.buffer);
-    },
-    show() {
-      context.putImageData(image, 0, 0);
-    },
-  };
-}
-
 // `backdrop` covers the window, `atom` is the living logo on Início and `mark`
 // the small one in the title bar. The layout is in CSS pixels of the window:
-// { focus: { x, y, rx, ry }, fade: { from, to, amount } or null, atom: size }.
+// { focus: { x, y, rx, ry }, fade: { edge, reach, amount } or null (where the
+// cards begin and how far around it the light fades), aside: width of the
+// sidebar (0 without it), atom: size }.
 export function createFieldController({ backdrop, atom, mark, view = window }) {
   const motion = createMotion();
   const field = createSurface(backdrop);
@@ -175,10 +161,11 @@ export function createFieldController({ backdrop, atom, mark, view = window }) {
   function measure() {
     stale = false;
     const ratio = view.devicePixelRatio || 1;
-    const cell = cellSize(CELL, ratio);
-    const cols = Math.ceil(view.innerWidth / cell);
-    const rows = Math.ceil(view.innerHeight / cell);
-    const { focus, fade } = layout;
+    const { innerWidth: width, innerHeight: height } = view;
+    const cell = cellSize(Math.max(CELL, Math.sqrt(width * height / MAX_CELLS)), ratio);
+    const cols = Math.ceil(width / cell);
+    const rows = Math.ceil(height / cell);
+    const { focus, fade, aside = 0 } = layout;
     grid = createView({
       cols,
       rows,
@@ -188,7 +175,8 @@ export function createFieldController({ backdrop, atom, mark, view = window }) {
         rx: focus.rx / cell,
         ry: focus.ry / cell,
       },
-      fade: fade && { from: fade.from / cell, to: fade.to / cell, amount: fade.amount },
+      fade: fade && { edge: Math.floor(fade.edge / cell), reach: fade.reach / cell, amount: fade.amount },
+      aside: Math.round(aside / cell),
     });
     field.resize(cols, rows, cell);
 
