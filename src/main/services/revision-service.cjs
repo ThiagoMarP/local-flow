@@ -80,15 +80,18 @@ function normalizeText(value) {
 function protectedTokens(text) {
   return [
     ...text.matchAll(
-      /\b\d+(?:[.,:/-]\d+)*\b|https?:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,
+      // Letters stay glued to the number, so "15h30" and "10kg" are protected.
+      /(?<![\p{L}\p{N}])\d[\p{L}\p{N}]*(?:[.,:/-]\d[\p{L}\p{N}]*)*|https?:\/\/[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu,
     ),
   ].map((match) => match[0]);
 }
 
 function protectedContentTerms(text) {
   const terms = [];
+  // \b only knows ASCII letters: it cut "José" to "jos" and rejected every
+  // revision of a sentence that mentioned him.
   const pattern =
-    /\b(?:o|a|os|as|um|uma|uns|umas|do|da|dos|das|no|na|nos|nas|ao|aos|à|às|pelo|pela|pelos|pelas|para\s+o|para\s+a)\s+([\p{L}][\p{L}-]{2,})\b/giu;
+    /(?<![\p{L}\p{N}])(?:o|a|os|as|um|uma|uns|umas|do|da|dos|das|no|na|nos|nas|ao|aos|pelo|pela|pelos|pelas|para\s+o|para\s+a)\s+([\p{L}][\p{L}-]{2,})(?![\p{L}\p{N}-])/giu;
   for (const match of text.matchAll(pattern)) {
     const term = match[1].toLocaleLowerCase("pt-BR");
     if (!terms.includes(term)) terms.push(term);
@@ -129,14 +132,102 @@ const LIGHT_IGNORED_WORDS = new Set([
   "esses", "essas", "entao", "tipo", "assim", "humm", "aham",
 ]);
 
-function lightContentWords(text) {
-  const normalize = (word) => word.toLocaleLowerCase("pt-BR")
+function normalizeWord(word) {
+  return word.toLocaleLowerCase("pt-BR")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function lightContentWords(text) {
   return [...new Set(
     [...text.matchAll(/[\p{L}]{4,}/gu)]
-      .map((match) => normalize(match[0]))
+      .map((match) => normalizeWord(match[0]))
       .filter((word) => !LIGHT_IGNORED_WORDS.has(word)),
   )];
+}
+
+const NEGATORS = new Set([
+  "nao", "nem", "nunca", "jamais", "nada", "ninguem", "nenhum", "nenhuma", "sem",
+]);
+// Words that may sit between "não" and its verb ("não me manda", "não mais").
+const BETWEEN_NEGATION_AND_VERB = new Set([
+  "me", "te", "se", "lhe", "lhes", "nos", "vos", "mais", "ainda", "nao",
+]);
+// "não só o prazo mudou" denies nothing, and "a proposta, não o contrato"
+// denies a noun that a good revision may keep ("em vez do contrato").
+const NOT_A_DENIED_VERB = new Set(["so", "apenas", "somente", "o", "a", "os", "as"]);
+// "não é bom" may fairly become "é ruim", so with these the word that follows
+// has to be the same as well ("não é urgente" -> "é urgente").
+const LINKING_VERBS = new Set([
+  "e", "eh", "era", "foi", "sao", "esta", "ta", "estao", "tem", "ha", "ficou", "fica",
+]);
+
+function clauses(text) {
+  return text.split(/[.,;:!?…\n]+/u)
+    .map((clause) => (clause.match(/\p{L}+/gu) || []).map(normalizeWord));
+}
+
+// "apaga" and "apague" are the same verb. Short words must match exactly.
+function isSameVerb(left, right) {
+  if (left === right) return true;
+  if (left.length < 5 || right.length < 5) return false;
+  return right.startsWith(left.slice(0, left.length < 7 ? 4 : left.length - 2));
+}
+
+function affirmedCount(textClauses, verb, complement) {
+  let count = 0;
+  for (const words of textClauses) {
+    words.forEach((word, index) => {
+      if (!isSameVerb(verb, word)) return;
+      if (complement && words[index + 1] !== complement) return;
+      if (words.slice(Math.max(0, index - 3), index).some((item) => NEGATORS.has(item))) return;
+      count += 1;
+    });
+  }
+  return count;
+}
+
+const DENIES_NEXT_VERB = new Set(["nao", "nunca", "jamais"]);
+
+// Counting "não" alone would reject good revisions: "Não, espera, manda hoje"
+// and "ficou bom, não ficou?" lose one safely. What must never happen is the
+// verb that was denied coming back affirmed ("não apague" -> "apague").
+function affirmsDeniedVerb(original, candidate) {
+  const before = clauses(original);
+  const after = clauses(candidate);
+  const negators = (items) => items.flat().filter((word) => NEGATORS.has(word)).length;
+  if (negators(after) >= negators(before)) return false;
+  for (const words of before) {
+    for (const [index, word] of words.entries()) {
+      if (!DENIES_NEXT_VERB.has(word)) continue;
+      const denied = words.slice(index + 1);
+      while (BETWEEN_NEGATION_AND_VERB.has(denied[0])) denied.shift();
+      const [verb, next] = denied;
+      if (!verb || NOT_A_DENIED_VERB.has(verb)) continue;
+      const complement = LINKING_VERBS.has(verb) ? next : undefined;
+      if (
+        affirmedCount(after, verb, complement) > affirmedCount(before, verb, complement)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const NUMBER_WORDS = new Set([
+  "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove",
+  "dez", "onze", "doze", "treze", "catorze", "quatorze", "quinze",
+  "dezesseis", "dezessete", "dezoito", "dezenove", "vinte", "trinta",
+  "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa",
+  "cem", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos",
+  "seiscentos", "setecentos", "oitocentos", "novecentos", "mil",
+]);
+
+// A number word the speaker never said: "dez reais" -> "cem reais".
+function addsNumberWord(original, candidate) {
+  const words = (text) => new Set(clauses(text).flat());
+  const before = words(original);
+  return [...words(candidate)].some((word) => NUMBER_WORDS.has(word) && !before.has(word));
 }
 
 // Small models sometimes echo their own instruction back inside the JSON
@@ -165,6 +256,13 @@ function validateCandidate(original, candidate, mode) {
   if (mode === "light") {
     const negations = (text) => [...text.matchAll(/\b(?:não|nao)\b/giu)].length;
     if (negations(original) !== negations(candidate)) return "negation-changed";
+    // Too short for the content-word check below: "sem o Pedro" -> "com o Pedro".
+    const candidateNegators = new Set(clauses(candidate).flat());
+    if (clauses(original).flat().some(
+      (word) => (word === "sem" || word === "nem") && !candidateNegators.has(word),
+    )) {
+      return "negation-changed";
+    }
     const candidateWords = new Set(lightContentWords(candidate));
     const originalWords = new Set(lightContentWords(original));
     if ([...originalWords].some((word) => !candidateWords.has(word))) {
@@ -174,6 +272,8 @@ function validateCandidate(original, candidate, mode) {
       return "content-word-added";
     }
   }
+  if (affirmsDeniedVerb(original, candidate)) return "negation-changed";
+  if (mode !== "prompt" && addsNumberWord(original, candidate)) return "number-changed";
   if (
     original.length >= 80 &&
     candidate.length <
@@ -208,14 +308,18 @@ function parseGeneratedText(value, { allowMarkdown = false } = {}) {
     return normalizeText(parsed?.text);
   } catch {
     const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    if (!fenced) return allowMarkdown ? raw : "";
-    try {
-      return normalizeText(JSON.parse(fenced[1])?.text);
-    } catch {
-      // Small local models sometimes honour the Markdown request but omit the
-      // JSON wrapper. Prompt-mode validation still requires its headings.
-      return allowMarkdown ? raw : "";
+    if (fenced) {
+      try {
+        return normalizeText(JSON.parse(fenced[1])?.text);
+      } catch {
+        // Handled below, like an answer without the fence.
+      }
     }
+    // Broken JSON is a cut-off answer, not text the user could paste.
+    if (/^(?:```(?:json)?\s*)?(?:\{|\[\s*["[{])/i.test(raw)) return "";
+    // Small local models sometimes honour the Markdown request but omit the
+    // JSON wrapper. Prompt-mode validation still requires its headings.
+    return allowMarkdown ? raw : "";
   }
 }
 
@@ -433,6 +537,16 @@ class RevisionService {
         signal,
       );
       throwIfAborted(signal);
+      // num_predict ran out: whatever came back is missing its end.
+      if (payload?.done_reason === "length") {
+        return this.fallback(
+          original,
+          normalizedMode,
+          normalizedModel,
+          "response-truncated",
+          startedAt,
+        );
+      }
       const candidate = parseGeneratedText(payload?.response, {
         allowMarkdown: normalizedMode === "prompt",
       });

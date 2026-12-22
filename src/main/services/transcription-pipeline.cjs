@@ -1,7 +1,10 @@
 const {
   PersonalizationService,
+  normalizeReplacements,
+  normalizeSnippets,
 } = require("./personalization-service.cjs");
 const { throwIfAborted } = require("./cancellation.cjs");
+const { correctVocabulary } = require("./vocabulary-corrector.cjs");
 
 class TranscriptionPipeline {
   constructor({
@@ -54,12 +57,17 @@ class TranscriptionPipeline {
         transcription.text,
         replacements,
       );
+    // After the user's rules, which always win: what they wrote stays as is.
+    const corrected = correctVocabulary(personalized.text, vocabulary, {
+      protectedTexts: normalizeReplacements(replacements).map((rule) => rule.to),
+      protectedTriggers: normalizeSnippets(snippets).map((snippet) => snippet.trigger),
+    });
     if (revisionMode !== "literal") {
       onProgress?.({ stage: "revising", mode: revisionMode });
     }
     throwIfAborted(signal);
     const revision = await this.revisionService.revise(
-      personalized.text,
+      corrected.text,
       {
         mode: revisionMode,
         model: revisionModel,
@@ -94,6 +102,7 @@ class TranscriptionPipeline {
       personalization: {
         writingProfile,
         replacementsApplied: personalized.applied,
+        vocabularyApplied: corrected.applied,
         snippetsExpanded: expanded.applied,
       },
     };

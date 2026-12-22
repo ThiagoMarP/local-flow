@@ -135,3 +135,16 @@ test("não chama o Whisper quando o Parakeet acerta o português", async () => {
   const result = await transcribe({ profile: "parakeet", modelsDir: "C:\\models" });
   assert.equal(result.text, "Faz o deploy e roda o build na main.");
 });
+
+test("chamada em inglês fica como o Parakeet ouviu; alfabeto estranho ainda refaz", async () => {
+  let heard = DRIFTED;
+  const transcribe = createTranscriber({
+    parakeetTranscribe: async () => ({ text: heard, profile: "parakeet" }),
+    whisperTranscribe: async () => ({ text: "refeito" }),
+    exists: async () => true,
+  });
+  const options = { profile: "parakeet", projectRoot: "C:\\app", languageGuard: "foreign-script" };
+  assert.equal((await transcribe(options)).text, DRIFTED);
+  heard = "Привет, как дела сегодня";
+  assert.equal((await transcribe(options)).text, "refeito");
+});

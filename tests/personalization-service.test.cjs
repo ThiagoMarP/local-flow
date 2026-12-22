@@ -112,3 +112,42 @@ test("remover trecho nas pontas não deixa espaço sobrando", () => {
   assert.equal(service.applyReplacements("manda agora tipo", rules).text, "manda agora");
   assert.equal(service.applyReplacements("manda tipo agora", rules).text, "manda agora");
 });
+
+test("texto sem regra aplicável mantém pontuação e código intactos", () => {
+  const service = new PersonalizationService();
+  for (const text of [
+    "Abre o .env e confere a chave.",
+    "Usa o .NET 8 nesse projeto.",
+    "Se a !== b, retorna null.",
+  ]) {
+    assert.equal(service.applyReplacements(text, []).text, text);
+  }
+  assert.equal(service.applyReplacements("oi , tudo bem ?", []).text, "oi, tudo bem?");
+});
+
+test("cifrão no texto da regra sai literal", () => {
+  const service = new PersonalizationService();
+  const expansion = "DO $$ BEGIN END $$; s/a/$&/ e $' e $`";
+  assert.equal(
+    service.expandSnippets("bloco sql", [{ trigger: "bloco sql", expansion }]).text,
+    expansion,
+  );
+  assert.equal(
+    service.applyReplacements("custa cifrão dez", [{ from: "cifrão", to: "$$" }]).text,
+    "custa $$ dez",
+  );
+});
+
+test("não duplica quando o texto já traz o resultado da regra", () => {
+  const service = new PersonalizationService();
+  for (const [text, from, to, expected, applied] of [
+    ["Falei com Thiago Prado.", "Thiago", "Thiago Prado", "Falei com Thiago Prado.", 0],
+    ["Falei com Thiago.", "Thiago", "Thiago Prado", "Falei com Thiago Prado.", 1],
+    ["Uso next e Next.js.", "next", "Next.js", "Uso Next.js e Next.js.", 1],
+    ["Manda um e-mail.", "mail", "e-mail", "Manda um e-mail.", 0],
+  ]) {
+    const result = service.applyReplacements(text, [{ from, to }]);
+    assert.equal(result.text, expected);
+    assert.equal(result.applied, applied, text);
+  }
+});

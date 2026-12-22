@@ -51,6 +51,10 @@ function createTranscriber({
     const { drifted, englishHits, portugueseHits, foreignScript } =
       looksLikeLanguageDrift(result.text);
     if (!drifted) return result;
+    // The other side of a call may really be speaking English. Pinning Whisper
+    // to Portuguese would replace a correct transcript, so for that channel
+    // only an alphabet Portuguese never uses counts as drift.
+    if (options.languageGuard === "foreign-script" && !foreignScript) return result;
 
     const fallbackProfile = await findInstalledWhisperProfile(options, exists);
     onLanguageFallback({ englishHits, portugueseHits, foreignScript, fallbackProfile });

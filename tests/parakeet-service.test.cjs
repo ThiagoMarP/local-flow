@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
 const test = require("node:test");
 const { mkdtemp, readFile, rm, stat, writeFile } = require("node:fs/promises");
 const os = require("node:os");
@@ -269,5 +271,68 @@ test("com horários pelo CLI, usa --json e devolve os trechos", async () => {
     assert.ok(args.includes("--json"));
     assert.ok(!args.includes("--format"));
     assert.deepEqual(result.segments, [{ from: 200, to: 500, text: "Oi." }]);
+  });
+});
+
+test("falha do Parakeet informa o código de saída, nunca o que ele escreveu", async () => {
+  await assert.rejects(
+    runParakeetCli(process.execPath, [
+      "-e",
+      'console.log("segredo ditado"); console.error("segredo ditado"); process.exitCode = 3',
+    ]),
+    (error) => {
+      assert.equal(error.code, "ENGINE_EXIT");
+      assert.equal(error.exitCode, 3);
+      assert.equal(error.message, "O Parakeet terminou com código 3.");
+      return true;
+    },
+  );
+});
+
+test("JSON inválido do CLI não leva o texto para a mensagem de erro", async () => {
+  await withRuntime(async (runtime) => {
+    await assert.rejects(
+      transcribeParakeetWav({
+        ...runtime,
+        withTimestamps: true,
+        processRunner: async () => "segredo ditado",
+      }),
+      (error) => error.code === "ENGINE_OUTPUT" && !error.message.includes("segredo"),
+    );
+  });
+});
+
+// Antivirus and indexers hold the folder on Windows. A process whose working
+// directory is that folder has the same effect.
+test("pasta temporária presa não perde o texto transcrito", {
+  skip: process.platform !== "win32",
+}, async () => {
+  await withRuntime(async (runtime) => {
+    let holder;
+    let jobDir;
+    try {
+      const result = await transcribeParakeetWav({
+        ...runtime,
+        processRunner: async (_cli, _args, { cwd }) => {
+          jobDir = cwd;
+          holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+            cwd,
+            windowsHide: true,
+            stdio: "ignore",
+          });
+          await once(holder, "spawn");
+          return "Olá mundo.";
+        },
+      });
+      assert.equal(result.text, "Olá mundo.");
+      assert.ok(await stat(jobDir), "a pasta precisa estar presa para o teste valer");
+    } finally {
+      if (holder) {
+        const closed = once(holder, "exit");
+        holder.kill();
+        await closed;
+      }
+      if (jobDir) await rm(jobDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
   });
 });

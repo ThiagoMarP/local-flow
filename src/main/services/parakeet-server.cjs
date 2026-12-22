@@ -5,7 +5,9 @@ const { createAbortError, throwIfAborted } = require("./cancellation.cjs");
 
 const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 const DEFAULT_STARTUP_TIMEOUT_MS = 30000;
+const DEFAULT_START_RETRY_MS = 60 * 1000;
 const READY_POLL_MS = 100;
+const READY_TIMEOUT_MS = 2000;
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -21,6 +23,18 @@ function findFreePort() {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Rejects as soon as the dictation is cancelled; `promise` keeps running.
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(createAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", onAbort);
+    });
+  });
+}
+
 // Keeps one `nemo-speech serve` process with the Parakeet model loaded, so a
 // dictation skips the ~600 ms model load the CLI pays on every run. The server
 // starts on first use and stops after `idleMs` without requests to give the
@@ -30,6 +44,7 @@ class ParakeetServer {
     executable,
     idleMs = DEFAULT_IDLE_MS,
     startupTimeoutMs = DEFAULT_STARTUP_TIMEOUT_MS,
+    startRetryMs = DEFAULT_START_RETRY_MS,
     spawnProcess = spawn,
     fetchImpl = globalThis.fetch,
     pickPort = findFreePort,
@@ -38,6 +53,7 @@ class ParakeetServer {
     this.executable = executable;
     this.idleMs = idleMs;
     this.startupTimeoutMs = startupTimeoutMs;
+    this.startRetryMs = startRetryMs;
     this.spawnProcess = spawnProcess;
     this.fetchImpl = fetchImpl;
     this.pickPort = pickPort;
@@ -46,19 +62,23 @@ class ParakeetServer {
     this.starting = null;
     this.inFlight = 0;
     this.idleTimer = null;
-    this.startFailed = false;
+    this.retryStartAt = 0;
     this.disposed = false;
   }
 
+  // A failed start (busy port, GPU driver waking up) pauses the server for a
+  // while instead of leaving every later dictation on the slow CPU fallback.
   get available() {
-    return !this.startFailed && !this.disposed;
+    return !this.disposed && Date.now() >= this.retryStartAt;
   }
 
   // `withWords` asks for per-word timestamps (verbose_json), which meetings
   // need to interleave speakers; it then resolves to { text, words }.
   async transcribe({ wavBuffer, modelPath, timeoutMs = 120000, signal, withWords = false }) {
     throwIfAborted(signal);
-    const server = await this.ensureStarted(modelPath);
+    // Cancelling must not wait for a slow start: the next dictation would be
+    // refused while this one is still settling.
+    const server = await untilAborted(this.ensureStarted(modelPath), signal);
     throwIfAborted(signal);
     this.inFlight += 1;
     this.clearIdleTimer();
@@ -79,7 +99,9 @@ class ParakeetServer {
         },
       );
       if (!response.ok) {
-        throw new Error(`O servidor Parakeet respondeu HTTP ${response.status}.`);
+        const error = new Error(`O servidor Parakeet respondeu HTTP ${response.status}.`);
+        error.status = response.status;
+        throw error;
       }
       const payload = await response.json();
       const text = typeof payload?.text === "string" ? payload.text : "";
@@ -88,9 +110,21 @@ class ParakeetServer {
     } catch (error) {
       if (signal?.aborted) throw createAbortError();
       if (requestSignal.aborted) {
+        // Hung with the process alive: without a restart, every following
+        // dictation would wait for the whole timeout again.
+        this.stopFailed(server);
         throw new Error(
           `A transcrição excedeu o limite de ${Math.round(timeoutMs / 1000)} segundos.`,
         );
+      }
+      // A 4xx is about this audio. Anything else is the server's fault, but do
+      // not take down another request (a meeting) that may still be working.
+      const rejectedRequest = error?.status >= 400 && error.status < 500;
+      if (!rejectedRequest && this.inFlight === 1) this.stopFailed(server);
+      // A JSON syntax error quotes the response, which is the dictated text,
+      // and this message goes to the log.
+      if (error instanceof SyntaxError) {
+        throw new Error("O servidor Parakeet devolveu uma resposta inválida.");
       }
       throw error;
     } finally {
@@ -186,7 +220,12 @@ class ParakeetServer {
     while (Date.now() < deadline && !server.exited && !this.disposed) {
       let ready = false;
       try {
-        ready = (await this.fetchImpl(`${server.baseUrl}/ready`)).ok;
+        // A listener that accepts and never answers must not outlast the deadline.
+        ready = (await this.fetchImpl(`${server.baseUrl}/ready`, {
+          signal: AbortSignal.timeout(
+            Math.max(1, Math.min(READY_TIMEOUT_MS, deadline - Date.now())),
+          ),
+        })).ok;
       } catch {
         // The listener is not up yet.
       }
@@ -203,7 +242,7 @@ class ParakeetServer {
       throw new Error("O servidor Parakeet foi encerrado.");
     }
     child.kill();
-    this.startFailed = true;
+    this.retryStartAt = Date.now() + this.startRetryMs;
     this.onEvent("parakeet_server_start_failed", {
       exited: server.exited,
       elapsedMs: Date.now() - startedAt,
@@ -230,6 +269,11 @@ class ParakeetServer {
     if (!server || server.exited) return;
     server.child.kill();
     this.onEvent("parakeet_server_stopped", { reason });
+  }
+
+  // The failed request may belong to a server that was already replaced.
+  stopFailed(server) {
+    if (this.current === server) this.stop("request_failed");
   }
 
   dispose() {
