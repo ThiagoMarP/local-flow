@@ -238,8 +238,15 @@ test("aquecer sobe o servidor uma vez e nunca lança erro", async () => {
   broken.dispose();
 });
 
-const hangUntilAborted = (init) => new Promise((_, reject) => {
-  init.signal.addEventListener("abort", () => reject(init.signal.reason));
+// Like fetch on a server that stopped answering: it settles only when aborted,
+// and its open socket keeps the process alive, which AbortSignal.timeout alone
+// does not. Without that, Node 22 ends the run with the test still waiting.
+const hangUntilAborted = ({ signal }) => new Promise((_, reject) => {
+  const openSocket = setInterval(() => {}, 1000);
+  signal.addEventListener("abort", () => {
+    clearInterval(openSocket);
+    reject(signal.reason);
+  });
 });
 
 test("servidor travado é reiniciado no ditado seguinte", async () => {
@@ -342,20 +349,14 @@ test("cancelar durante a subida libera o ditado na hora e mantém a subida", asy
 
 test("porta que aceita e não responde não passa do limite de subida", { timeout: 5000 }, async () => {
   const runtime = fakeRuntime();
-  // Like fetch: settles only when its signal aborts.
-  const fetchImpl = (_url, init = {}) => new Promise((_, reject) => {
-    init.signal?.addEventListener("abort", () => reject(init.signal.reason));
-  });
+  const fetchImpl = (_url, init) => hangUntilAborted(init);
   const server = createServer({ ...runtime, fetchImpl }, { startupTimeoutMs: 150 });
-  // AbortSignal.timeout does not keep the process alive on its own.
-  const keepAlive = setInterval(() => {}, 1000);
   try {
     const startedAt = performance.now();
     await assert.rejects(server.transcribe(request()), /não ficou pronto/);
     assert.ok(performance.now() - startedAt < 1500);
     assert.equal(runtime.spawns[0].child.killed, true);
   } finally {
-    clearInterval(keepAlive);
     server.dispose();
   }
 });

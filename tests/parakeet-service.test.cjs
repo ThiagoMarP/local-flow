@@ -315,12 +315,14 @@ test("pasta temporária presa não perde o texto transcrito", {
         ...runtime,
         processRunner: async (_cli, _args, { cwd }) => {
           jobDir = cwd;
-          holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+          // "spawn" is too early: the child only holds the folder once it runs.
+          const script = "process.stdout.write('ready'); setInterval(() => {}, 1000)";
+          holder = spawn(process.execPath, ["-e", script], {
             cwd,
             windowsHide: true,
-            stdio: "ignore",
+            stdio: ["ignore", "pipe", "ignore"],
           });
-          await once(holder, "spawn");
+          await once(holder.stdout, "data");
           return "Olá mundo.";
         },
       });
