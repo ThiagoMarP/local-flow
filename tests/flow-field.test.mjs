@@ -63,12 +63,13 @@ test("o campo se apaga atrás dos cartões", () => {
 });
 
 // As linhas claras são da tela: não passam por trás da barra lateral, dos
-// cartões nem das outras páginas.
-test("os filamentos ficam só no Início, fora da barra e dos cartões", () => {
+// cartões, dos botões da janela nem das outras páginas.
+test("os filamentos ficam só no Início, fora do que se lê ou aperta", () => {
   const SIDEBAR = 40;
+  const BUTTONS = { left: 148, bottom: 8 };
   const beside = createView({
     cols: COLS, rows: ROWS,
-    focus: { x: 107, y: 45, rx: 38, ry: 34 }, fade: FADE, aside: SIDEBAR,
+    focus: { x: 107, y: 45, rx: 38, ry: 34 }, fade: FADE, aside: SIDEBAR, buttons: BUTTONS,
   });
   const lines = (scene, { veins = 0, ring = 0 }) => {
     const pixels = new Uint32Array(COLS * ROWS);
@@ -92,6 +93,7 @@ test("os filamentos ficam só no Início, fora da barra e dos cartões", () => {
     assert.ok(home.length > 100, `${home.length} células acesas`);
     assert.deepEqual(home.filter(([x]) => x < SIDEBAR), []);
     assert.deepEqual(home.filter(([, y]) => y >= CARDS), []);
+    assert.deepEqual(home.filter(([x, y]) => x >= BUTTONS.left && y <= BUTTONS.bottom), []);
     assert.deepEqual(changed(0, light), []);
   }
 });

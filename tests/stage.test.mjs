@@ -4,6 +4,15 @@ import { installFakeDom } from "./fake-dom.mjs";
 import { bayerAt, createSurface, ditherFade, packed } from "../src/renderer/pixels.js";
 import { stageLayout } from "../src/renderer/stage.js";
 
+test("o fundo sabe onde ficam os botões da janela, quando eles estão sobre a página", () => {
+  const at = (titlebar) => stageLayout({
+    hero: { left: 200, top: 40, width: 680, height: 460 }, cards: { top: 520 }, aside: 200, atom: 176, titlebar,
+  }).buttons;
+  assert.deepEqual(at({ width: 742, right: 742, bottom: 40 }), { left: 742, bottom: 40 });
+  assert.equal(at({ width: 0, right: 0, bottom: 0 }), null);
+  assert.equal(at(undefined), null);
+});
+
 test("a clareira do fundo acompanha o texto e o campo se apaga antes dos cartões", () => {
   const at = (hero, cards) => stageLayout({ hero, cards: { top: cards }, aside: 200, atom: 176 });
   const wide = at({ left: 200, top: 40, width: 680, height: 460 }, 520);

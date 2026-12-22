@@ -6,8 +6,9 @@ import { ditherFade } from "./pixels.js";
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
 
 // The clearing follows the words and buttons of Início, and the light fades
-// before the cards. In CSS pixels of the window.
-export function stageLayout({ hero, cards, aside, atom }) {
+// before the cards. `titlebar` is what Windows leaves free beside its own
+// buttons. In CSS pixels of the window.
+export function stageLayout({ hero, cards, aside, atom, titlebar }) {
   return {
     focus: {
       x: hero.left + hero.width / 2,
@@ -16,6 +17,7 @@ export function stageLayout({ hero, cards, aside, atom }) {
       ry: clamp(hero.height * 0.44, 168, 210),
     },
     fade: { edge: cards.top, reach: 60, amount: 0.82 },
+    buttons: titlebar?.width ? { left: titlebar.right, bottom: titlebar.bottom } : null,
     aside,
     atom,
   };
@@ -24,6 +26,7 @@ export function stageLayout({ hero, cards, aside, atom }) {
 export function createStage({ backdrop, atom, mark, hero, cards }) {
   const field = createFieldController({ backdrop, atom, mark });
   const page = hero.parentElement;
+  const overlay = navigator.windowControlsOverlay;
 
   function layout() {
     // Not there while another page is open: keep the last one.
@@ -33,12 +36,14 @@ export function createStage({ backdrop, atom, mark, hero, cards }) {
       cards: cards.getBoundingClientRect(),
       aside: page.getBoundingClientRect().left,
       atom: atom.parentElement.clientHeight,
+      titlebar: overlay?.getTitlebarAreaRect(),
     }));
   }
 
   // Also fires when Início opens, because the size leaves zero.
   new ResizeObserver(layout).observe(hero);
   page.addEventListener("scroll", layout, { passive: true });
+  overlay?.addEventListener("geometrychange", layout);
   window.addEventListener("focus", () => field.setPresence({ focused: true }));
   window.addEventListener("blur", () => field.setPresence({ focused: false }));
   // The window keeps saying it is visible while it is hidden or minimized, so

@@ -136,7 +136,8 @@ const cellSize = (size, ratio) => Math.max(1, Math.round(size * ratio)) / ratio;
 // the small one in the title bar. The layout is in CSS pixels of the window:
 // { focus: { x, y, rx, ry }, fade: { edge, reach, amount } or null (where the
 // cards begin and how far around it the light fades), aside: width of the
-// sidebar (0 without it), atom: size }.
+// sidebar (0 without it), buttons: { left, bottom } of the window's own, in the
+// top right corner, or null, atom: size }.
 export function createFieldController({ backdrop, atom, mark, view = window }) {
   const motion = createMotion();
   const field = createSurface(backdrop);
@@ -165,7 +166,7 @@ export function createFieldController({ backdrop, atom, mark, view = window }) {
     const cell = cellSize(Math.max(CELL, Math.sqrt(width * height / MAX_CELLS)), ratio);
     const cols = Math.ceil(width / cell);
     const rows = Math.ceil(height / cell);
-    const { focus, fade, aside = 0 } = layout;
+    const { focus, fade, aside = 0, buttons } = layout;
     grid = createView({
       cols,
       rows,
@@ -177,6 +178,7 @@ export function createFieldController({ backdrop, atom, mark, view = window }) {
       },
       fade: fade && { edge: Math.floor(fade.edge / cell), reach: fade.reach / cell, amount: fade.amount },
       aside: Math.round(aside / cell),
+      buttons: buttons && { left: Math.floor(buttons.left / cell), bottom: Math.ceil(buttons.bottom / cell) },
     });
     field.resize(cols, rows, cell);
 

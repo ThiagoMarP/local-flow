@@ -16,6 +16,8 @@ const TAU = Math.PI * 2;
 // Where the hue noise turns violet: about a quarter of the field, the same
 // share the logo has.
 const VIOLET_FROM = 0.65;
+// How many cells before the window's own buttons a filament starts to break up.
+const BUTTONS_REACH = 10;
 
 // Side of a cell, in CSS pixels.
 export const CELL = 5;
@@ -142,24 +144,34 @@ function noiseTables() {
 // Everything about the picture that only changes with the layout: how far each
 // cell is from the clearing (where the hero's text sits) and from the light of
 // the inner pages, and where the field dissolves around the edge of the cards.
-// `aside` is how many columns the sidebar covers. All in cells.
-export function createView({ cols, rows, focus, fade = null, aside = 0 }) {
+// `aside` is how many columns the sidebar covers; `buttons` is where the
+// window's own begin (left) and end (bottom), in the top right corner. All in
+// cells.
+export function createView({ cols, rows, focus, fade = null, aside = 0, buttons = null }) {
   const count = cols * rows;
   const distance = new Float32Array(count);
   const corner = new Float32Array(count);
-  // How much of the clouds and of the filaments is left in each row.
+  // How much of the clouds is left in each row, and of the filaments in each
+  // cell: they never cross what has to be read or pressed.
   const floor = new Float32Array(rows).fill(1);
-  const lineFloor = new Float32Array(rows).fill(1);
+  const room = new Float32Array(count);
   const diagonal = Math.hypot(cols, rows);
   for (let y = 0; y < rows; y++) {
+    let above = 1;
     if (fade) {
       floor[y] = 1 - smooth(fade.edge - fade.reach, fade.edge + fade.reach, y) * fade.amount;
-      lineFloor[y] = 1 - smooth(fade.edge - fade.reach, fade.edge, y);
+      above = 1 - smooth(fade.edge - fade.reach, fade.edge, y);
     }
     for (let x = 0; x < cols; x++) {
       const index = y * cols + x;
       distance[index] = Math.hypot((x - focus.x) / focus.rx, (y - focus.y) / focus.ry);
       corner[index] = Math.hypot((cols - x) * 0.5, y * 1.7) / diagonal;
+      if (x < aside) continue;
+      room[index] = above;
+      if (buttons) {
+        const apart = Math.hypot(Math.max(0, buttons.left - x), Math.max(0, y - buttons.bottom));
+        room[index] *= smooth(0, BUTTONS_REACH, apart);
+      }
     }
   }
   const warpCols = Math.ceil(cols / WARP_STEP) + 2;
@@ -168,11 +180,10 @@ export function createView({ cols, rows, focus, fade = null, aside = 0 }) {
     cols,
     rows,
     focus,
-    aside,
     distance,
     corner,
     floor,
-    lineFloor,
+    room,
     // The ridge values of the row above, to find where a contour crosses.
     above: new Float32Array(cols),
     warpCols,
@@ -206,7 +217,7 @@ function sampleSlowFields(view, { flow, level }) {
 // `scene` goes from 0 (a corner of light, inner pages) to 1 (full field,
 // Início). `motion`: { flow, drift, pull, gain, veins, level, ring, red }.
 export function paintField(pixels, view, scene, motion) {
-  const { cols, rows, focus, aside, distance, corner, floor, lineFloor, above, warpCols, warpX, warpY, hue } = view;
+  const { cols, rows, focus, distance, corner, floor, room, above, warpCols, warpX, warpY, hue } = view;
   const [ridges, clouds] = noiseTables();
   const { flow, drift, pull, level } = motion;
   sampleSlowFields(view, motion);
@@ -231,7 +242,6 @@ export function paintField(pixels, view, scene, motion) {
     const bayerRow = (y & 3) << 2;
     const dy = (y - focus.y) / focus.ry;
     const depth = floor[y];
-    const lineDepth = lineFloor[y];
     let left = -1;
     for (let x = 0; x < cols; x++) {
       const index = y * cols + x;
@@ -282,9 +292,8 @@ export function paintField(pixels, view, scene, motion) {
       //
       // None of it where there is something to read: the clouds may reach into
       // the clearing and under the cards, the lines stop before the words.
-      const lines = x < aside
-        ? 0
-        : veins * mask * lineDepth * smooth(0.84, 1.06, away + (cloud - 0.5) * 0.12);
+      const free = room[index];
+      const lines = free && veins * mask * free * smooth(0.84, 1.06, away + (cloud - 0.5) * 0.12);
       let vein = 0;
       if (lines < 0.01) {
         left = above[x] = -1;
@@ -308,9 +317,9 @@ export function paintField(pixels, view, scene, motion) {
           vein += smooth(0.62, 0.86, cloud) * smooth(0.5, 0.68, ridge) * 0.72 * lines;
         }
       }
-      if (ring > 0 && x >= aside) {
+      if (ring > 0 && free > 0) {
         const wave = Math.abs(away - ringAt) * 3.2;
-        if (wave < 1) vein += (1 - wave) * ring * lineDepth * 1.3;
+        if (wave < 1) vein += (1 - wave) * ring * free * 1.3;
       }
 
       if (vein > 0.16 + bayer * 0.44) {
