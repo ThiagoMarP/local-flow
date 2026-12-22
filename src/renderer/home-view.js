@@ -191,13 +191,15 @@ export function createHomeView({ root = document, onMood, now } = {}) {
       hint = text;
       render();
     },
-    setShortcut({ keys, description, status, failed = false }) {
+    // `ready`: it answers. `failed`: it does not. Neither: nobody knows yet.
+    setShortcut({ keys, description, status, ready = false, failed = false }) {
       if (shortcutKey.dataset.keys !== keys) {
         shortcutKey.dataset.keys = keys;
         shortcutKey.replaceChildren(...keycaps(keys));
       }
       setText(shortcutDescription, description);
       setText(shortcutStatus, status);
+      shortcutStatus.classList.toggle("is-ready", ready);
       shortcutStatus.classList.toggle("error", failed);
     },
     // The keys light up as soon as they go down, before the microphone opens.

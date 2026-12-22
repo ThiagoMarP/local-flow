@@ -303,11 +303,13 @@ export function createSettingsController({
     const enabled = revisionEnabledInput.checked;
     // These never call the model: it does not matter whether Ollama is open.
     const withoutModel = ["literal", "fast"].includes(revisionModeSelect.value);
-    const offline = enabled && !withoutModel && !revisionAvailable;
+    const needsModel = enabled && !withoutModel;
+    const offline = needsModel && !revisionAvailable;
     revisionModeHint.textContent = MODE_HINTS[revisionModeSelect.value] || "";
     revisionModeSelect.disabled = !enabled;
     revisionModelSelect.disabled = !enabled || withoutModel || !revisionAvailable;
     revisionEnabledInput.closest(".settings-group")?.classList.toggle("is-off", !enabled);
+    ollamaStatus.classList.toggle("is-ready", needsModel && revisionAvailable);
     ollamaStatus.classList.toggle("error", offline);
     const text = !enabled
       ? "Desligada · o texto é colado como foi transcrito"
@@ -405,8 +407,6 @@ export function createSettingsController({
 
   function showSaveStatus(state, text) {
     settingsSaveStatus.dataset.state = state;
-    settingsSaveStatus.className =
-      `settings-save-status${state === "saved" ? "" : ` ${state}`}`;
     settingsSaveStatus.textContent = text;
   }
 

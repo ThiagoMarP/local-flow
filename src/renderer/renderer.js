@@ -756,11 +756,13 @@ let dictationShortcut = { accelerator: "", display: "", registered: false, error
 function showDictationShortcut() {
   const { registered, display, error } = dictationShortcut;
   if (nativeHotkey.enabled && nativeHotkey.status !== "unavailable") {
+    const ready = nativeHotkey.status === "ready";
     home.setShortcut({
       keys: nativeHotkey.display,
       description: "Toque duas vezes para fixar a gravação ou segure para ditar." +
         (registered ? ` Alternativa: ${display}.` : ""),
-      status: nativeHotkey.status === "ready" ? "Ativo" : "Iniciando…",
+      status: ready ? "Ativo" : "Iniciando…",
+      ready,
     });
     return;
   }
@@ -770,6 +772,7 @@ function showDictationShortcut() {
       (nativeHotkey.enabled ? `O ${nativeHotkey.display} não está respondendo. Use este. ` : "") +
       "Pressione uma vez para iniciar e novamente para transcrever.",
     status: registered ? "Ativo" : "Indisponível",
+    ready: registered,
     failed: !registered,
   });
 }

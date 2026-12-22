@@ -273,7 +273,7 @@
         <section class="page" data-page="settings" hidden>
           <header class="page-header">
             <h1 tabindex="-1">Configurações</h1>
-            <span class="settings-save-status" id="settingsSaveStatus" role="status">Salvo localmente</span>
+            <span class="settings-save-status" id="settingsSaveStatus" data-state="saved" role="status">Salvo localmente</span>
           </header>
           <div class="section-tabs" role="tablist" aria-label="Seções das configurações">
             <button type="button" role="tab" id="tabDictation" data-section="settingsDictation" aria-controls="settingsDictation" aria-selected="true">Ditado</button>
@@ -493,7 +493,7 @@
               <h1 tabindex="-1">Modelos de voz</h1>
               <p class="page-summary">Baixados de huggingface.co e salvos apenas neste computador.</p>
             </div>
-            <span class="settings-save-status" id="setupSummaryStatus">Verificando…</span>
+            <p class="page-count" id="setupSummaryStatus">Verificando…</p>
           </header>
           <div class="page-body">
             <ul class="card" id="modelList"></ul>

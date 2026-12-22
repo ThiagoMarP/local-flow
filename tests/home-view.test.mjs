@@ -136,8 +136,20 @@ test("o atalho aparece como teclas e é lido como texto", (t) => {
   home.setShortcut({ keys: "Ctrl + Win", description: "Segure para ditar.", status: "Ativo" });
   assert.equal(byId("shortcutKey").textContent, "Ctrl + Win");
   assert.deepEqual(byId("shortcutKey").querySelectorAll("kbd").map((key) => key.textContent), ["Ctrl", "Win"]);
-  home.setShortcut({ keys: "", description: "Não registrado.", status: "Indisponível", failed: true });
-  assert.equal(byId("shortcutStatus").classList.contains("error"), true);
+});
+
+// O verde só diz que está funcionando: enquanto ninguém sabe, fica cinza.
+test("o sinal do atalho é verde só quando ele responde", (t) => {
+  const { home } = open(t);
+  const signal = (situation) => {
+    home.setShortcut({ keys: "Ctrl + Win", description: "", status: "", ...situation });
+    const { classList } = byId("shortcutStatus");
+    return [classList.contains("is-ready"), classList.contains("error")];
+  };
+  assert.deepEqual(signal({}), [false, false]);
+  assert.deepEqual(signal({ ready: true }), [true, false]);
+  assert.deepEqual(signal({ failed: true }), [false, true]);
+  assert.deepEqual(signal({}), [false, false]);
 });
 
 // Um leitor de tela repete a região viva que é reescrita, mesmo igual.

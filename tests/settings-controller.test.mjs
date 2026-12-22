@@ -213,6 +213,25 @@ test("com o Ollama fechado, só reclama se o tratamento escolhido usa a IA", asy
   assert.equal(retry.hidden, true);
 });
 
+test("o sinal do Ollama é verde só quando ele responde e vai ser usado", async (t) => {
+  const { api, controller, revisionEnabledInput, revisionModeSelect, ollamaStatus, change } = await setup(t);
+  const isReady = () => ollamaStatus.classList.contains("is-ready");
+  assert.equal(isReady(), true);
+  change(revisionModeSelect, "fast");
+  assert.equal(isReady(), false);
+  change(revisionModeSelect, "clean");
+  assert.equal(isReady(), true);
+  revisionEnabledInput.checked = false;
+  change(revisionEnabledInput);
+  assert.equal(isReady(), false);
+  revisionEnabledInput.checked = true;
+  change(revisionEnabledInput);
+  api.ollama = OFFLINE;
+  await controller.refreshOllama();
+  assert.equal(isReady(), false);
+  assert.equal(ollamaStatus.classList.contains("error"), true);
+});
+
 test("refreshOllama mantém a escolha ainda não salva e marca o que falta baixar", async (t) => {
   const { controller, api, revisionModelSelect } = await setup(t);
   revisionModelSelect.value = "llama3:latest";

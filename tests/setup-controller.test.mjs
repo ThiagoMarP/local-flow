@@ -177,6 +177,19 @@ test("na primeira vez o aviso do mecanismo vira o convite para baixar", async ()
   assert.equal(engine.classList.contains("is-first-run"), false);
 });
 
+test("o sinal do mecanismo é verde só quando já dá para transcrever com tudo", async () => {
+  const { engine, models, controller } = await setup();
+  assert.equal(engine.classList.contains("is-ready"), false, "nenhum modelo baixado");
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(engine.classList.contains("is-ready"), true);
+  const broken = await setup({ parakeetAvailable: false });
+  broken.models.fast.available = true;
+  await broken.controller.refresh();
+  assert.equal(broken.engine.classList.contains("is-ready"), false, "falta uma parte");
+  assert.equal(broken.engine.classList.contains("error"), true);
+});
+
 test("sem mecanismo nenhum, o aviso de cima fala por todas as linhas", async () => {
   const { engine, modelList } = await setup({ whisperAvailable: false, parakeetAvailable: false });
   assert.equal(engine.classList.contains("error"), true);

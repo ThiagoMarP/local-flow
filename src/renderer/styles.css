@@ -23,6 +23,8 @@
 
   --blue: #4d9fff;
   --cyan: #5fd4ff;
+  /* Says that something works or went well, and nothing else. */
+  --green: #6fe0a9;
   --danger: #ff6b7a;
   --amber: #ffb454;
   --amber-surface: #231809;
@@ -350,6 +352,7 @@ strong {
 .privacy .icon {
   width: 15px;
   height: 15px;
+  color: var(--green);
 }
 
 /* ---------- Pages ---------- */
@@ -391,6 +394,11 @@ strong {
 .page-summary strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+.page-count {
+  color: var(--text-2);
+  font-size: 13px;
 }
 
 /* What scrolls, from edge to edge so the bar stays by the window. It fades
@@ -507,6 +515,10 @@ strong {
   background: #ff8792;
 }
 
+.button.stop:active:not(:disabled) {
+  background: #e85767;
+}
+
 .button.secondary {
   border-color: var(--line-strong);
   background: rgba(22, 31, 64, 0.72);
@@ -514,6 +526,10 @@ strong {
 
 .button.secondary:hover:not(:disabled) {
   background: rgba(36, 50, 98, 0.86);
+}
+
+.button.secondary:active:not(:disabled) {
+  background: rgba(14, 21, 46, 0.95);
 }
 
 .button.ghost {
@@ -533,11 +549,22 @@ strong {
   color: #ffb3bb;
 }
 
+.button.ghost:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.nav-item:active:not(.active) {
+  background-color: rgba(140, 170, 255, 0.2);
+}
+
+.button.danger:active:not(:disabled),
+.icon-button.danger:active:not(:disabled) {
+  background-color: rgba(255, 107, 122, 0.3);
+}
+
 .button.is-done,
 .button.is-done:hover:not(:disabled),
 .icon-button.is-done,
 .icon-button.is-done:hover:not(:disabled) {
-  color: var(--cyan);
+  color: var(--green);
 }
 
 .button.is-failed,
@@ -616,6 +643,36 @@ kbd {
   border-radius: 4px;
   color: var(--text-2);
   font: 400 11px/1 var(--mono);
+}
+
+/* A square that says how something is doing. It stays grey until somebody knows. */
+.shortcut-status::before,
+.settings-save-status::before,
+.status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--text-3);
+  content: "";
+}
+
+.shortcut-status.is-ready::before,
+.settings-save-status[data-state="saved"]::before,
+.local-engine-status.is-ready .status-dot {
+  background: var(--green);
+}
+
+.local-engine-status.is-first-run .status-dot {
+  background: var(--blue);
+}
+
+.shortcut-status.error::before,
+.local-engine-status.error .status-dot {
+  background: var(--amber);
+}
+
+.settings-save-status[data-state="error"]::before {
+  background: var(--danger);
 }
 
 .badge {
@@ -967,19 +1024,12 @@ input[role="switch"]:disabled {
   font-size: 13px;
 }
 
-.shortcut-status::before {
-  width: 6px;
-  height: 6px;
-  background: var(--cyan);
-  content: "";
+.shortcut-status.is-ready {
+  color: #a9efcb;
 }
 
 .shortcut-status.error {
   color: #ffd29a;
-}
-
-.shortcut-status.error::before {
-  background: var(--amber);
 }
 
 .shortcut-description {
@@ -1061,6 +1111,11 @@ input[role="switch"]:disabled {
 
 .step[data-status="done"] .step-marker i {
   background: var(--blue);
+}
+
+/* The text got there. */
+.step[data-status="done"]:last-child .step-marker i {
+  background: var(--green);
 }
 
 .step[data-status="done"] .step-note {
@@ -1813,24 +1868,8 @@ input[role="switch"]:disabled {
   user-select: text;
 }
 
-.settings-save-status::before {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--cyan);
-  content: "";
-}
-
-.settings-save-status.saving::before {
-  background: var(--amber);
-}
-
-.settings-save-status.error {
+.settings-save-status[data-state="error"] {
   color: #ffb3bb;
-}
-
-.settings-save-status.error::before {
-  background: var(--danger);
 }
 
 .section-tabs {
@@ -1980,17 +2019,6 @@ input[role="switch"]:disabled {
   padding: 12px 16px;
   color: var(--text-2);
   font-size: 13px;
-}
-
-.status-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--cyan);
-}
-
-.local-engine-status.error .status-dot {
-  background: var(--amber);
 }
 
 .local-engine-status .button {
@@ -2150,8 +2178,8 @@ input.rule-target {
   margin-left: 10px;
   padding: 2px 7px;
   border-radius: var(--radius-small);
-  background: rgba(95, 212, 255, 0.18);
-  color: #aee7ff;
+  background: rgba(111, 224, 169, 0.16);
+  color: #a9efcb;
   font-size: 12px;
   font-weight: 400;
   content: "Em uso";
@@ -2302,12 +2330,8 @@ input.rule-target {
     padding: 0 7px;
   }
 
-  #copyLastOriginalButton .button-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  #copyLastOriginalButton .icon {
+    display: none;
   }
 }
 

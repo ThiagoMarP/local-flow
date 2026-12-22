@@ -214,7 +214,6 @@ export function createSetupController({
       status = await window.localFlow.getSetupStatus();
     } catch {
       summaryStatus.textContent = "Não foi possível verificar";
-      summaryStatus.classList.add("saving");
       return null;
     }
 
@@ -231,8 +230,9 @@ export function createSetupController({
       if (model.available) available += 1;
     }
     summaryStatus.textContent = `${available} de ${models.length} instalados`;
-    summaryStatus.classList.toggle("saving", available === 0);
-    whisperEngineStatus.classList.toggle("error", !whisperReady || !parakeetReady);
+    const enginesReady = whisperReady && parakeetReady;
+    whisperEngineStatus.classList.toggle("is-ready", enginesReady && available > 0);
+    whisperEngineStatus.classList.toggle("error", !enginesReady);
     whisperEngineStatus.classList.toggle("is-first-run", !available);
     engineLabel.textContent = engineMessage({ ...engines, installed: available });
 
