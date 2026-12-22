@@ -2353,7 +2353,12 @@ input.rule-target {
     padding: 0 7px;
   }
 
-  #copyLastOriginalButton .icon {
+  .last-message-panel .card-actions {
+    gap: 4px;
+  }
+
+  #copyLastOriginalButton .icon,
+  #copyLastButton.is-failed .icon {
     display: none;
   }
 }
