@@ -86,13 +86,20 @@ function registerSetupIpc({
           }
         },
       });
+      if (result.cancelled) {
+        await logger.info("model_download_cancelled", { profile: result.profile });
+        return { cancelled: true };
+      }
       await logger.info("model_downloaded", {
         profile: result.profile,
         bytes: result.bytes,
       });
       return result;
     } catch (error) {
-      await logger.error("model_download_failed", error, { profile });
+      await logger.error("model_download_failed", error, {
+        profile,
+        causeCode: error.cause?.cause?.code || error.cause?.code || null,
+      });
       throw error;
     }
   });

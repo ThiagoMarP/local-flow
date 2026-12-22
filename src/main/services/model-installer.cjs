@@ -1,33 +1,42 @@
-const { createWriteStream } = require("node:fs");
+const { createReadStream, createWriteStream } = require("node:fs");
 const { createHash } = require("node:crypto");
-const { lstat, mkdir, rename, rm, stat } = require("node:fs/promises");
+const { lstat, mkdir, rename, rm, stat, statfs } = require("node:fs/promises");
 const path = require("node:path");
-const { Readable, Transform } = require("node:stream");
+const { Readable, Transform, Writable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
+const { isBusyError, retryBusy } = require("./atomic-file.cjs");
+
+const PROGRESS_INTERVAL_MS = 100;
+// Left free after the download, so the system disk is never filled up.
+const FREE_SPACE_MARGIN = 200 * 1024 * 1024;
 
 // Whisper profiles match MODEL_FILES in whisper-service.cjs. Parakeet uses a
-// separate engine and its official GGUF release is pinned for reproducibility.
+// separate engine. Every file is pinned to a revision, a size and a hash: a
+// resumed download is only safe when the result can be verified.
 const MODEL_CATALOG = Object.freeze({
   fast: {
     profile: "fast",
     name: "Small · rápido",
     file: "ggml-small-q5_1.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
     approxBytes: 190085487,
+    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
   },
   standard: {
     profile: "standard",
     name: "Medium · padrão",
     file: "ggml-medium-q5_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin",
     approxBytes: 539212467,
+    sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
   },
   accurate: {
     profile: "accurate",
     name: "Large V3 Turbo · precisão",
     file: "ggml-large-v3-turbo-q5_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
     approxBytes: 574041195,
+    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
   },
   parakeet: {
     profile: "parakeet",
@@ -39,28 +48,102 @@ const MODEL_CATALOG = Object.freeze({
   },
 });
 
-function resolveModelEntry(profile) {
-  const entry = MODEL_CATALOG[profile];
+function resolveModelEntry(profile, catalog = MODEL_CATALOG) {
+  const entry = Object.hasOwn(catalog, profile) ? catalog[profile] : null;
   if (!entry) {
     throw new Error(`Perfil de modelo inválido: ${profile}`);
   }
   return entry;
 }
 
-// Default network transport. Returns a Node Readable so the installer never has
-// to know whether bytes came from fetch, a file, or a test fake.
-async function fetchTransport(url, { signal, fetchImpl = fetch } = {}) {
-  const response = await fetchImpl(url, { signal, redirect: "follow" });
-  if (!response.ok || !response.body) {
-    return { ok: false, status: response.status, total: 0, stream: null };
+function downloadError(code, message, cause) {
+  const error = new Error(message, cause ? { cause } : undefined);
+  error.code = code;
+  return error;
+}
+
+// Turns a transport or disk failure into a sentence for the user. `started`
+// tells a connection that never opened from one that dropped midway.
+function describeFailure(error, { started }) {
+  if (error?.code?.startsWith?.("MODEL_")) return error;
+  if (error?.code === "ENOSPC") {
+    return downloadError(
+      "MODEL_NO_SPACE",
+      "O espaço em disco acabou durante o download. Libere espaço e tente de novo.",
+      error,
+    );
   }
-  const total = Number(response.headers.get("content-length")) || 0;
+  if (isBusyError(error)) {
+    return downloadError(
+      "MODEL_FILE_BUSY",
+      "Outro programa está usando o arquivo do modelo. Espere um pouco e tente de novo: o que já foi baixado será aproveitado.",
+      error,
+    );
+  }
+  // Disk errors carry a syscall of their own; network ones arrive from fetch
+  // as a TypeError ("fetch failed", "terminated") or as a socket error.
+  const networkError = /^(fetch failed|terminated)$/.test(error?.message || "") ||
+    /^(UND_ERR|ECONN|ENET|EHOST|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_)/.test(error?.code || "");
+  if (!networkError) return error;
+  return started
+    ? downloadError(
+        "MODEL_CONNECTION_LOST",
+        "A conexão caiu durante o download. Tente de novo para continuar de onde parou.",
+        error,
+      )
+    : downloadError(
+        "MODEL_OFFLINE",
+        "Não foi possível conectar ao site do modelo. Confira a internet e tente de novo.",
+        error,
+      );
+}
+
+// Default network transport. Returns a Node Readable so the installer never has
+// to know whether bytes came from fetch, a file, or a test fake. `offset` asks
+// for the rest of a partial download; the reply says where its bytes start,
+// which is 0 when the server ignored the request and sent the whole file.
+async function fetchTransport(url, { signal, offset = 0, fetchImpl = fetch } = {}) {
+  const response = await fetchImpl(url, {
+    signal,
+    redirect: "follow",
+    headers: offset > 0 ? { Range: `bytes=${offset}-` } : {},
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    return { ok: false, status: response.status, total: 0, offset: 0, stream: null };
+  }
+  let start = 0;
+  let total = Number(response.headers.get("content-length")) || 0;
+  if (response.status === 206) {
+    const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(response.headers.get("content-range") || "");
+    if (!range) {
+      await response.body.cancel().catch(() => {});
+      return { ok: false, status: 206, total: 0, offset: 0, stream: null };
+    }
+    start = Number(range[1]);
+    total = Number(range[2]);
+  }
   return {
     ok: true,
     status: response.status,
     total,
+    offset: start,
     stream: Readable.fromWeb(response.body),
   };
+}
+
+async function freeDiskBytes(directory) {
+  const info = await statfs(directory);
+  return info.bavail * info.bsize;
+}
+
+async function fileSize(filePath) {
+  try {
+    return (await stat(filePath)).size;
+  } catch (error) {
+    if (error.code === "ENOENT") return 0;
+    throw error;
+  }
 }
 
 // Old development builds could leave `models` as a Windows junction. If its
@@ -92,18 +175,26 @@ async function ensureWritableModelsDir(modelsDir) {
 }
 
 class ModelInstaller {
-  constructor({ modelsDir, transport = fetchTransport, minRatio = 0.9 } = {}) {
+  constructor({
+    modelsDir,
+    transport = fetchTransport,
+    catalog = MODEL_CATALOG,
+    freeBytes = freeDiskBytes,
+    now = Date.now,
+  } = {}) {
     if (!modelsDir) {
       throw new Error("modelsDir é obrigatório.");
     }
     this.modelsDir = modelsDir;
     this.transport = transport;
-    this.minRatio = minRatio;
+    this.catalog = catalog;
+    this.freeBytes = freeBytes;
+    this.now = now;
     this.active = new Map();
   }
 
   list() {
-    return Object.values(MODEL_CATALOG);
+    return Object.values(this.catalog);
   }
 
   isDownloading(profile) {
@@ -112,16 +203,14 @@ class ModelInstaller {
 
   async status() {
     const profiles = {};
-    for (const entry of Object.values(MODEL_CATALOG)) {
+    for (const entry of Object.values(this.catalog)) {
       const target = path.join(this.modelsDir, entry.file);
       let available = false;
       let bytes = 0;
       try {
         const info = await stat(target);
         bytes = info.size;
-        available = entry.sha256
-          ? info.size === entry.approxBytes
-          : info.size >= entry.approxBytes * this.minRatio;
+        available = info.size === entry.approxBytes;
       } catch {
         available = false;
       }
@@ -144,74 +233,155 @@ class ModelInstaller {
     return Boolean(controller);
   }
 
+  // Resolves to the installed file, or to { cancelled: true }. A connection
+  // that drops leaves the `.part` file for the next attempt to continue; a
+  // cancelled or damaged download removes it.
   async download(profile, { onProgress } = {}) {
-    const entry = resolveModelEntry(profile);
+    const entry = resolveModelEntry(profile, this.catalog);
     if (this.active.has(profile)) {
       throw new Error(`O modelo ${entry.name} já está sendo baixado.`);
     }
     const controller = new AbortController();
     this.active.set(profile, controller);
+    const { signal } = controller;
     const target = path.join(this.modelsDir, entry.file);
     const temp = `${target}.part`;
+    const report = this.progressReporter(entry, onProgress);
+    const state = { started: false };
 
     try {
       await ensureWritableModelsDir(this.modelsDir);
-      await rm(temp, { force: true });
-      const { ok, status, total, stream } = await this.transport(entry.url, {
-        signal: controller.signal,
-      });
-      if (!ok || !stream) {
-        throw new Error(
-          `Falha ao baixar ${entry.name}: resposta HTTP ${status || "desconhecida"}.`,
-        );
-      }
-
-      const expected = total || entry.approxBytes;
-      let received = 0;
-      const hash = entry.sha256 ? createHash("sha256") : null;
-      const counter = new Transform({
-        transform: (chunk, _encoding, callback) => {
-          received += chunk.length;
-          hash?.update(chunk);
-          onProgress?.({
-            profile,
-            name: entry.name,
-            received,
-            total: expected,
-            ratio: expected ? Math.min(1, received / expected) : 0,
-            done: false,
-          });
-          callback(null, chunk);
-        },
-      });
-
-      await pipeline(stream, counter, createWriteStream(temp));
-
-      if (entry.sha256 ? received !== entry.approxBytes : received < entry.approxBytes * this.minRatio) {
-        throw new Error(
-          `O download de ${entry.name} ficou incompleto (${received} bytes).`,
-        );
-      }
-      if (hash && hash.digest("hex") !== entry.sha256) {
-        throw new Error(`O download de ${entry.name} não passou na verificação de integridade.`);
-      }
-
-      await rename(temp, target);
-      onProgress?.({
-        profile,
-        name: entry.name,
-        received,
-        total: expected,
-        ratio: 1,
-        done: true,
-      });
-      return { profile, file: entry.file, bytes: received, path: target };
+      await this.fetchInto(temp, entry, { signal, report, state });
+      signal.throwIfAborted();
+      // An antivirus scanning the new file, or an engine that still has the
+      // old one open, blocks this for a moment.
+      await retryBusy(() => rename(temp, target));
+      report(entry.approxBytes, { done: true });
+      return { profile, file: entry.file, bytes: entry.approxBytes, path: target };
     } catch (error) {
-      await rm(temp, { force: true }).catch(() => {});
-      throw error;
+      if (signal.aborted) {
+        await rm(temp, { force: true }).catch(() => {});
+        return { profile, cancelled: true };
+      }
+      const failure = describeFailure(error, state);
+      if (["MODEL_NO_SPACE", "MODEL_DAMAGED"].includes(failure.code)) {
+        await rm(temp, { force: true }).catch(() => {});
+      }
+      throw failure;
     } finally {
       this.active.delete(profile);
     }
+  }
+
+  // Leaves the complete, verified file at `temp`.
+  async fetchInto(temp, entry, { signal, report, state }) {
+    let offset = await fileSize(temp);
+    if (offset > entry.approxBytes) offset = 0;
+    let hash = createHash("sha256");
+    if (offset > 0) {
+      await pipeline(
+        createReadStream(temp),
+        new Writable({
+          write(chunk, _encoding, callback) {
+            hash.update(chunk);
+            callback();
+          },
+        }),
+        { signal },
+      );
+    }
+
+    if (offset < entry.approxBytes) {
+      await this.assertFreeSpace(entry, offset);
+      signal.throwIfAborted();
+      let response = await this.transport(entry.url, { signal, offset });
+      if (offset > 0 && response.status === 416) {
+        offset = 0;
+        response = await this.transport(entry.url, { signal, offset });
+      }
+      const { ok, status, total, stream, offset: start = 0 } = response;
+      if (!ok || !stream) {
+        throw downloadError(
+          "MODEL_HTTP",
+          `Falha ao baixar ${entry.name}: resposta HTTP ${status || "desconhecida"}.`,
+        );
+      }
+      // A login page of a public Wi-Fi also answers 200. Checked before the
+      // partial file is touched.
+      if ((total && total !== entry.approxBytes) || (start !== 0 && start !== offset)) {
+        stream.destroy();
+        throw downloadError(
+          "MODEL_UNEXPECTED",
+          `O site enviou um arquivo diferente do esperado para ${entry.name}. Confira a internet e tente de novo.`,
+        );
+      }
+      if (start === 0) hash = createHash("sha256");
+      let received = start;
+      state.started = true;
+      report(received);
+      const counter = new Transform({
+        transform: (chunk, _encoding, callback) => {
+          received += chunk.length;
+          hash.update(chunk);
+          report(received);
+          callback(null, chunk);
+        },
+      });
+      await pipeline(
+        stream,
+        counter,
+        createWriteStream(temp, { flags: start > 0 ? "a" : "w" }),
+        { signal },
+      );
+      if (received !== entry.approxBytes) {
+        throw downloadError(
+          "MODEL_DAMAGED",
+          `O download de ${entry.name} ficou incompleto (${received} bytes).`,
+        );
+      }
+    }
+
+    if (hash.digest("hex") !== entry.sha256) {
+      throw downloadError(
+        "MODEL_DAMAGED",
+        `O download de ${entry.name} não passou na verificação de integridade. Tente de novo.`,
+      );
+    }
+  }
+
+  async assertFreeSpace(entry, offset) {
+    let free;
+    try {
+      free = await this.freeBytes(this.modelsDir);
+    } catch {
+      return; // Unknown free space is no reason to refuse the download.
+    }
+    const missing = entry.approxBytes - offset + FREE_SPACE_MARGIN - free;
+    if (missing > 0) {
+      throw downloadError(
+        "MODEL_LOW_SPACE",
+        `Não há espaço em disco para baixar ${entry.name}. Libere mais ${Math.ceil(missing / 1024 / 1024)} MB e tente de novo.`,
+      );
+    }
+  }
+
+  // Chunks arrive hundreds of times a second and each report crosses to the
+  // dashboard, so only ten a second go through. The final one always does.
+  progressReporter(entry, onProgress) {
+    let lastAt = -Infinity;
+    return (received, { done = false } = {}) => {
+      const now = this.now();
+      if (!onProgress || (!done && now - lastAt < PROGRESS_INTERVAL_MS)) return;
+      lastAt = now;
+      onProgress({
+        profile: entry.profile,
+        name: entry.name,
+        received,
+        total: entry.approxBytes,
+        ratio: Math.min(1, received / entry.approxBytes),
+        done,
+      });
+    };
   }
 }
 
