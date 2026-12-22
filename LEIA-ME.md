@@ -20,8 +20,8 @@ tópicos e tarefas.
 2. O Windows pode mostrar *"O Windows protegeu seu PC / editor desconhecido"*.
    Isso é normal (o app não tem certificado pago). Clique em
    **"Mais informações" → "Executar assim mesmo"**.
-3. Siga o instalador. Na **primeira vez que abrir**, acesse **Modelos de voz e
-   mecanismo** e clique em **Baixar** no modelo desejado (precisa de internet).
+3. Siga o instalador. Na **primeira vez que abrir**, o app mostra a página
+   **Modelos**: clique em **Baixar** no modelo desejado (precisa de internet).
    Depois disso, funciona sem internet.
 
 Pronto — o **ditado** e a **transcrição de reunião** já funcionam.
@@ -46,20 +46,20 @@ reuniões continuam **transcrevendo e separando as falas** — só não geram a 
 
 - **Ditado:** use o atalho mostrado na página **Início** para gravar e finalizar;
   a transcrição é enviada ao campo onde você estava digitando. No painel, use
-  **Cancelar ditado (Esc)** se não quiser transcrever o áudio atual. Você também
+  **Cancelar** se não quiser transcrever o áudio atual. Você também
   pode pressionar **Esc** enquanto grava ou transcreve para cancelar antes da
   colagem. A bolinha flutuante acompanha o monitor onde está o cursor durante
   o ditado.
 - **Reunião:** aperte **Ctrl + Alt + R** para começar a gravar (sua voz + o áudio do
-  PC); aperte de novo para parar. Também há botões **Iniciar gravação** e
-  **Parar reunião** na aba **Reuniões**. A transcrição aparece ali depois do
+  PC); aperte de novo para parar. Também há os botões **Gravar reunião** e
+  **Parar reunião** na página **Reuniões**. A transcrição aparece ali depois do
   processamento; a ata depende do Ollama local.
 - O áudio e a transcrição das reuniões ficam salvos **somente neste computador**,
-  na aba **Reuniões**, até você excluir a reunião. O áudio do ditado é temporário.
+  na página **Reuniões**, até você excluir a reunião. O áudio do ditado é temporário.
 - Os atalhos, a qualidade e os modelos podem ser trocados em **Configurações**.
-- Para experimentar o **Parakeet TDT 0.6B v3** no ditado, baixe-o em **Modelos de
-  voz e mecanismo** e escolha-o em **Configurações → Perfil do modelo**. As
-  reuniões continuam com os modelos Whisper.
+- Para experimentar o **Parakeet v3**, baixe-o na página **Modelos** e clique em
+  **Usar este**. Para usá-lo também nas reuniões, escolha-o em **Configurações →
+  Reuniões**.
 
 ## Privacidade
 Toda a transcrição e o resumo acontecem no seu computador. Os únicos downloads são os

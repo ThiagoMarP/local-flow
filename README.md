@@ -9,7 +9,7 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
 
 - Captura por atalho global, com inserção automática no aplicativo ativo.
 - Transcrição offline em português com `whisper.cpp` (Small, Medium e Large V3
-  Turbo) ou Parakeet TDT 0.6B v3 no ditado.
+  Turbo) ou Parakeet TDT 0.6B v3, no ditado e nas reuniões.
 - Revisão opcional por LLM local via Ollama (modos limpo,
   inteligente e Prompt para IA), com retorno seguro ao texto original.
 - Limpeza rápida sem Ollama: corrige autocorreções explícitas, listas e algumas
@@ -19,6 +19,8 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
 - Personalização local: dicionário de contexto, substituições, snippets e
   perfis de escrita.
 - Cápsula flutuante que mostra o estado da gravação sem roubar o foco.
+- Painel com o andamento de cada ditado, histórico com busca e correção,
+  reuniões e as palavras da semana.
 - Gravação e transcrição de reuniões com microfone e áudio do sistema, salvas no
   histórico local.
 - Privacidade por padrão: logs apenas com metadados, sem conteúdo do usuário.
@@ -49,10 +51,10 @@ A forma recomendada é o instalador `.exe`. Consulte
 [docs/INSTALL.md](docs/INSTALL.md) para o passo a passo de instalação, download
 de modelos no primeiro uso e desinstalação.
 
-Na primeira execução, abra o painel **Modelos de voz e mecanismo** e baixe pelo
-menos um modelo. Para testar o Parakeet, baixe **Parakeet TDT 0.6B v3** e
-selecione-o em **Configurações → Perfil do modelo**. O perfil padrão é o Medium;
-a transcrição de reuniões continua usando os perfis Whisper.
+Na primeira execução, o aplicativo abre na página **Modelos**. Baixe pelo menos
+um: o primeiro já entra em uso, e o botão **Usar este**, na mesma página, troca o
+modelo depois. O das reuniões é escolhido à parte, em **Configurações →
+Reuniões → Qualidade da transcrição**.
 
 ## Uso rápido
 
@@ -67,11 +69,14 @@ a inserção.
 Enquanto o ditado está ativo, a bolinha flutuante aparece no topo do monitor
 onde está o cursor e muda de monitor quando você move o mouse para outra tela.
 
-No painel, **Cancelar ditado (Esc)** encerra o ditado sem transcrever. Na aba
-**Reuniões**, use **Iniciar gravação** e **Parar reunião**; o áudio é salvo em
-blocos locais e a transcrição continua em segundo plano. Se o aplicativo for
-interrompido, ele tenta processar os blocos já salvos na próxima abertura.
-Para transcrever reuniões, instale o perfil Whisper escolhido nas configurações.
+No painel, **Cancelar** encerra o ditado sem transcrever. Se uma transcrição
+falhar, **Tentar de novo** aproveita a mesma fala.
+
+Na página **Reuniões**, use **Gravar reunião** e **Parar reunião**; o áudio é
+salvo em blocos locais e a transcrição continua em segundo plano. Se o aplicativo
+for interrompido, ele tenta processar os blocos já salvos na próxima abertura.
+Para transcrever reuniões, instale o modelo escolhido para elas nas
+configurações.
 
 O ícone na bandeja mantém o aplicativo disponível em segundo plano e mostra o
 atalho ativo e o perfil atual.

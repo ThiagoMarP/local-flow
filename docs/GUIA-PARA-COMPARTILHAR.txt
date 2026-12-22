@@ -34,22 +34,22 @@ versão assinada publicamente ou publicada na Microsoft Store.
 2. PRIMEIRO MODELO DE VOZ
 
 Na primeira abertura, sem nenhum modelo instalado, o Local Flow abre a página
-Modelos e mostra um sinal amarelo de exclamação (!) nessa aba.
+Modelos e mostra um sinal amarelo de exclamação (!) ao lado do nome dela.
 
 1. Em "Small · rápido", clique em "Baixar".
 2. Aguarde a barra chegar a 100%. Não feche o aplicativo durante o download.
-3. Quando aparecer "Disponível", o botão de gravação será liberado.
+3. Quando aparecer "Em uso", o botão de gravação será liberado.
 
 O Small é o modelo recomendado para começar: ocupa cerca de 190 MB e entrega a
 melhor velocidade. Se o download falhar, o Local Flow exibirá o motivo na tela;
-verifique a internet e clique em Tentar novamente.
+verifique a internet e clique em "Baixar" de novo.
 
 3. TESTE DO MICROFONE
 
 1. Abra a tela Início.
 2. Clique em "Iniciar gravação", fale uma frase e clique em
    "Parar e transcrever".
-3. O texto deve aparecer em "Última mensagem".
+3. O texto deve aparecer em "Última transcrição".
 
 Se aparecer "Não foi possível acessar o microfone":
 
@@ -84,17 +84,18 @@ do texto.
    ollama pull qwen2.5:3b
 
 5. Espere o download terminar.
-6. No Local Flow, abra Configurações, escolha o tratamento "Limpo" e selecione
-   qwen2.5:3b como modelo de revisão.
+6. No Local Flow, abra Configurações > Revisão, escolha o tratamento "Limpo" e
+   selecione qwen2.5:3b como modelo de revisão.
 
 6. COMO USAR
 
 - Pelo painel: clique em Iniciar gravação e depois em Parar e transcrever.
 - Pelo teclado: use o atalho configurado no Local Flow. A alternativa padrão é
   Ctrl + Shift + Espaço.
-- Em Configurações > Vocabulário de contexto, adicione nomes, marcas, siglas e
-  termos técnicos usados com frequência.
-- Em Substituições, corrija erros recorrentes, por exemplo:
+- Em Configurações > Ditado > Vocabulário de contexto, adicione nomes, marcas,
+  siglas e termos técnicos usados com frequência.
+- Em Configurações > Personalização > Substituições, corrija erros recorrentes,
+  por exemplo:
 
   thiago marcial => Thiago Marçal
 
