@@ -283,7 +283,9 @@ export function paintField(pixels, view, scene, motion) {
       // However the clouds drift, the corner itself is never left dark.
       if (scene < 1) cloud += (1 - scene) * quiet * 0.24;
       const bayer = BAYER[bayerRow + (x & 3)];
-      const violet = hue[cell] + (hue[cell + 1] - hue[cell]) * fx + (bayer - 0.5) * 0.1 > VIOLET_FROM;
+      const hueLeft = hue[cell] + (hue[below] - hue[cell]) * fy;
+      const hueRight = hue[cell + 1] + (hue[below + 1] - hue[cell + 1]) * fy;
+      const violet = hueLeft + (hueRight - hueLeft) * fx + (bayer - 0.5) * 0.1 > VIOLET_FROM;
 
       // Filaments are contour lines of the noise: a cell lights where the
       // level is crossed against its left or upper neighbour, so a line stays
