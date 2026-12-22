@@ -71,9 +71,9 @@ export function fold(text) {
   return String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-// A status sentence as a title and what comes after it: "Colagem enviada;
-// confira o campo." is a headline and an instruction. The rest of the app keeps
-// using the whole sentence.
+// A status sentence as a title and what comes after it: "Não consegui colar;
+// use Ctrl+V." is a headline and an instruction. The rest of the app keeps using
+// the whole sentence.
 export function splitStatus(message) {
   const text = String(message || "").trim();
   const cut = text.match(/[:;.]\s+/);

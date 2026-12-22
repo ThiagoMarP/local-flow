@@ -131,7 +131,7 @@ test("corrigir muda o texto da linha e guarda as versões", async (t) => {
 
   await click(row.querySelector('[title="Ver as versões"]'));
   const chips = row.querySelector(".history-versions").children;
-  assert.deepEqual(chips.map((chip) => chip.textContent), ["Final", "Inicial", "Bruto"]);
+  assert.deepEqual(chips.map((chip) => chip.textContent), ["Final", "Inicial", "Original"]);
   await click(chips[2]);
   assert.equal(row.querySelector(".history-text").textContent, "manda pra versel hoje");
   assert.deepEqual(chips.map((chip) => chip.getAttribute("aria-pressed")), ["false", "false", "true"]);

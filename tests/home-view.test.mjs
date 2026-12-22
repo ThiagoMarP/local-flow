@@ -30,6 +30,8 @@ test("a faixa do meio mostra o atalho, a gravação ou as etapas", () => {
   // Descartar não troca a faixa que estava na tela.
   assert.equal(slotOf({ state: "discarding" }), "live");
   assert.equal(slotOf({ state: "discarding", hasSteps: true }), "steps");
+  // Sem modelo não há o que ditar: o atalho só confundiria.
+  assert.equal(slotOf({ state: "setup-required" }), "none");
 });
 
 test("a reunião toma o lugar do ditado, mas não de um ditado em andamento", () => {
@@ -59,7 +61,7 @@ function open(t) {
 }
 
 for (const [state, message] of [
-  ["success", "Colagem enviada; confira o campo."],
+  ["success", "Texto enviado."],
   ["idle", "Gravação descartada."],
   ["idle", "Nada detectado. Fale algo."],
 ]) {

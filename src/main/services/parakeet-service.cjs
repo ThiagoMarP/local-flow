@@ -166,7 +166,7 @@ async function transcribeParakeetWav({
   } catch {
     throwIfAborted(signal);
     const error = new Error(
-      "O modelo Parakeet ainda não foi baixado. Baixe-o em Configuração antes de ditar.",
+      "O modelo Parakeet v3 ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
     );
     error.code = "MODEL_NOT_INSTALLED";
     throw error;

@@ -3,7 +3,7 @@
 // never closes one or loses what was running in it.
 import { wireConfirm } from "./confirm-button.js";
 import { wireCopy } from "./copy-button.js";
-import { button, element, emptyNote, syncChildren } from "./dom.js";
+import { button, disclosure, element, emptyNote, syncChildren } from "./dom.js";
 import { dayLabel, plural, PROFILE_NAMES, timeLabel } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
@@ -161,7 +161,7 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
     const tools = element("div", "meeting-tools");
     tools.append(copySummary, summarize);
     const transcript = element("details", "meeting-transcript");
-    const transcriptTitle = element("summary");
+    const transcriptTitle = disclosure();
     body.append(summary, tools, transcript);
     node.append(head, excerpt, working, problem, body);
 
@@ -208,13 +208,13 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
       } catch (error) {
         // Left unloaded, so opening it again tries once more.
         transcriptLoaded = false;
-        syncChildren(transcript, [transcriptTitle, element("p", "field-note", ipcErrorMessage(error))]);
+        syncChildren(transcript, [transcriptTitle.node, element("p", "field-note", ipcErrorMessage(error))]);
         transcript.lastElementChild.dataset.tone = "error";
         return;
       }
       const copyTranscript = button({ label: "Copiar transcrição", iconName: "copy" });
       wireCopy(copyTranscript, () => full.transcript);
-      syncChildren(transcript, [transcriptTitle, copyTranscript, renderTurns(transcriptTurns(full))]);
+      syncChildren(transcript, [transcriptTitle.node, copyTranscript, renderTurns(transcriptTurns(full))]);
     }
 
     function describe(next) {
@@ -283,20 +283,20 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
         tools.hidden = copySummary.hidden && summarize.hidden;
 
         transcript.hidden = !next.hasTranscript;
-        transcriptTitle.textContent = next.turns > 0
-          ? `Ver transcrição (${plural(next.turns, "fala", "falas")})`
-          : "Ver transcrição";
+        transcriptTitle.label.textContent = next.turns > 0
+          ? `Transcrição (${plural(next.turns, "fala", "falas")})`
+          : "Transcrição";
         // Transcribed again: what is on screen is the old one.
         if (before && (before.turns !== next.turns || before.state !== next.state)) {
           transcriptLoaded = false;
-          syncChildren(transcript, [transcriptTitle]);
+          syncChildren(transcript, [transcriptTitle.node]);
           loadTranscript();
         }
         setOpen(open);
       },
     };
 
-    transcript.append(transcriptTitle);
+    transcript.append(transcriptTitle.node);
     transcript.addEventListener("toggle", loadTranscript);
     toggle.addEventListener("click", () => setOpen(!open));
     excerpt.addEventListener("click", () => setOpen(true));

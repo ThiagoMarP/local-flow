@@ -163,10 +163,11 @@
                     id="copyLastOriginalButton"
                     type="button"
                     title="Copiar o texto original, antes da revisão"
+                    aria-label="Copiar original"
                     hidden
                   >
-                    <svg class="icon" aria-hidden="true"><use href="#icon-versions" /></svg>
-                    <span class="button-label">Copiar original</span>
+                    <svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg>
+                    <span class="button-label">Original</span>
                   </button>
                   <button class="button secondary tiny" id="copyLastButton" type="button" disabled>
                     <svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg>
@@ -291,10 +292,10 @@
                   <span>Modelo de voz</span>
                   <small>Transforma a fala em texto.</small>
                   <select id="profileSelect">
-                    <option value="fast">Rápido · Small</option>
-                    <option value="standard" selected>Padrão · Medium</option>
-                    <option value="accurate">Precisão · Large V3 Turbo</option>
-                    <option value="parakeet">Veloz e preciso · Parakeet v3</option>
+                    <option value="fast">Small · rápido</option>
+                    <option value="standard" selected>Medium · padrão</option>
+                    <option value="accurate">Large V3 Turbo · precisão</option>
+                    <option value="parakeet">Parakeet v3 · veloz e preciso</option>
                   </select>
                 </label>
                 <label class="field">
@@ -357,13 +358,13 @@
                   <select id="meetingCaptureModeSelect"></select>
                 </label>
                 <label class="field">
-                  <span>Qualidade da transcrição</span>
+                  <span>Modelo de voz</span>
                   <small>Pode ser outro modelo, diferente do ditado.</small>
                   <select id="meetingProfileSelect">
-                    <option value="fast">Rápido · Small</option>
-                    <option value="standard">Padrão · Medium</option>
-                    <option value="accurate">Precisão · Large V3 Turbo</option>
-                    <option value="parakeet">Veloz e preciso · Parakeet v3</option>
+                    <option value="fast">Small · rápido</option>
+                    <option value="standard">Medium · padrão</option>
+                    <option value="accurate">Large V3 Turbo · precisão</option>
+                    <option value="parakeet">Parakeet v3 · veloz e preciso</option>
                   </select>
                 </label>
                 <label class="field">
@@ -375,7 +376,7 @@
             </section>
 
             <section class="settings-group" id="settingsRevision" role="tabpanel" aria-labelledby="tabRevision" hidden>
-              <p class="settings-lead">Como a IA local trata o texto antes de colar.</p>
+              <p class="settings-lead">O que acontece com o texto antes de colar.</p>
               <div class="card field-list">
                 <label class="toggle-row">
                   <span>

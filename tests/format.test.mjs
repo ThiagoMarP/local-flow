@@ -53,7 +53,6 @@ test("a frase de status vira título e complemento", () => {
   const cases = [
     ["Pronto para gravar.", "Pronto para gravar", ""],
     ["Ouvindo…", "Ouvindo…", ""],
-    ["Colagem enviada; confira o campo.", "Colagem enviada", "Confira o campo."],
     ["Não consegui colar; use Ctrl+V.", "Não consegui colar", "Use Ctrl+V."],
     ["Nada detectado. Fale algo.", "Nada detectado", "Fale algo."],
     [

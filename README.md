@@ -54,7 +54,7 @@ de modelos no primeiro uso e desinstalação.
 Na primeira execução, o aplicativo abre na página **Modelos**. Baixe pelo menos
 um: o primeiro já entra em uso, e o botão **Usar este**, na mesma página, troca o
 modelo depois. O das reuniões é escolhido à parte, em **Configurações →
-Reuniões → Qualidade da transcrição**.
+Reuniões → Modelo de voz**.
 
 ## Uso rápido
 

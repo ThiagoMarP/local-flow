@@ -14,8 +14,8 @@ const REST_MS = 6000;
 
 // What to show for a situation. No DOM in here, so each one can be checked.
 //
-// `slot` is the strip under the title: the shortcut, the live recording or the
-// steps of the dictation. `actions` are the buttons, the main one first.
+// `slot` is the strip under the title: the shortcut, the live recording, the
+// steps of the dictation or none. `actions` are the buttons, the main one first.
 export function describeHero({
   state,
   message,
@@ -51,7 +51,7 @@ export function describeHero({
   if (state === "error" && canRetry) {
     return { ...view, slot: hasSteps ? "steps" : "hint", actions: ["retry", "record"] };
   }
-  if (state === "setup-required") return { ...view, actions: ["setup"] };
+  if (state === "setup-required") return { ...view, slot: "none", actions: ["setup"] };
   return view;
 }
 

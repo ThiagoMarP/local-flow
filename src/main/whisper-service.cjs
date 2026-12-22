@@ -13,6 +13,7 @@ const {
   createAbortError,
   throwIfAborted,
 } = require("./services/cancellation.cjs");
+const { MODEL_CATALOG } = require("./services/model-installer.cjs");
 
 const MODEL_FILES = Object.freeze({
   fast: "ggml-small-q5_1.bin",
@@ -305,9 +306,10 @@ async function transcribeWav({
     await access(modelPath);
   } catch {
     throwIfAborted(signal);
+    // "Medium · padrão"
+    const [name] = MODEL_CATALOG[profile].name.split(" · ");
     const error = new Error(
-      `O modelo do perfil "${profile}" ainda não foi baixado. ` +
-        "Abra o Local Flow e baixe o modelo em Configuração antes de ditar.",
+      `O modelo ${name} ainda não foi baixado. Baixe-o em Modelos antes de ditar.`,
     );
     error.code = "MODEL_NOT_INSTALLED";
     throw error;

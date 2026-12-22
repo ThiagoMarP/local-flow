@@ -14,6 +14,8 @@ export function createMeetingControls({
   status,
   detail,
   timer,
+  // The line with the models of the next meeting.
+  models,
   // Out of the way while the strip also has to fit the clock.
   settingsLink,
   getSettings,
@@ -45,6 +47,8 @@ export function createMeetingControls({
     stopButton.hidden = !recording;
     timer.hidden = !recording;
     settingsLink.hidden = recording;
+    // Saved: the detail takes this line, and the page does not move.
+    models.hidden = phase === "processing";
   }
 
   function show(nextPhase, nextMessage) {

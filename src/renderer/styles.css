@@ -964,6 +964,10 @@ input[role="switch"]:disabled {
   margin-top: 8px;
 }
 
+.hero[data-slot="none"] .hero-slot {
+  display: none;
+}
+
 .hero-actions {
   display: flex;
   justify-content: center;
@@ -1497,9 +1501,13 @@ input[role="switch"]:disabled {
   gap: 8px;
 }
 
-.history-rule summary,
-.meeting-transcript summary {
+summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: fit-content;
+  margin-left: -3px;
+  padding-right: 4px;
   border-radius: 4px;
   color: var(--text-2);
   font-size: 13px;
@@ -1507,9 +1515,20 @@ input[role="switch"]:disabled {
   cursor: pointer;
 }
 
-.history-rule summary:hover,
-.meeting-transcript summary:hover {
+summary:hover {
   color: var(--text);
+}
+
+summary .icon,
+.meeting-toggle .icon {
+  color: var(--text-3);
+  transform: rotate(-90deg);
+  transition: transform var(--quick);
+}
+
+[open] > summary .icon,
+.is-open .meeting-toggle .icon {
+  transform: none;
 }
 
 .history-rule[open] summary {
@@ -1628,13 +1647,6 @@ input[role="switch"]:disabled {
 
 .meeting-toggle .icon {
   margin-top: 3px;
-  color: var(--text-3);
-  transform: rotate(-90deg);
-  transition: transform var(--quick);
-}
-
-.is-open .meeting-toggle .icon {
-  transform: none;
 }
 
 .meeting-heading {

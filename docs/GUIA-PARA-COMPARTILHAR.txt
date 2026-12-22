@@ -61,7 +61,7 @@ Se aparecer "Não foi possível acessar o microfone":
 
 4. CONFIGURAÇÃO USADA POR THIAGO MARÇAL
 
-- Perfil de voz: Rápido · Small.
+- Modelo de voz: Small · rápido.
 - Tratamento do texto: Limpo.
 - Modelo de revisão: qwen2.5:3b no Ollama.
 - Colar automaticamente: ligado.

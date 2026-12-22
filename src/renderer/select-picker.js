@@ -141,6 +141,8 @@ export function createSelectPickers(selects) {
       menu.style.maxHeight = "";
       const rect = trigger.getBoundingClientRect();
       openedAt = { top: rect.top, left: rect.left };
+      // Before measuring: at this width a long name takes two lines.
+      menu.style.width = `${rect.width}px`;
       const frame = menu.offsetHeight - menu.clientHeight;
       const place = menuPlacement(rect, menu.scrollHeight + frame, {
         width: window.innerWidth,
@@ -223,10 +225,12 @@ export function createSelectPickers(selects) {
         const name = document.createElement("span");
         name.textContent = option.textContent.trim();
         node.append(name);
-        if (option.dataset.note) {
+        // A note goes with the choice to the trigger; a detail is only for choosing.
+        const aside = option.dataset.note || option.dataset.detail;
+        if (aside) {
           const hint = document.createElement("span");
           hint.className = "select-note";
-          hint.textContent = option.dataset.note;
+          hint.textContent = aside;
           node.append(hint);
         }
         const check = document.createElement("span");

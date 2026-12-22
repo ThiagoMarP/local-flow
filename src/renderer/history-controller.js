@@ -2,7 +2,7 @@
 // dictation or a search never closes an editor or throws away what was typed.
 import { wireConfirm } from "./confirm-button.js";
 import { wireCopy } from "./copy-button.js";
-import { button, element, emptyNote, hasSelection, syncChildren } from "./dom.js";
+import { button, disclosure, element, emptyNote, hasSelection, syncChildren } from "./dom.js";
 import { countWords, dayKey, dayLabel, formatNumber, plural, timeLabel } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
@@ -19,7 +19,7 @@ export function versionsOf(item) {
       id: "initial", label: "Inicial", text: item.text, title: "O texto antes da primeira correção manual",
     },
     item.originalText && item.originalText !== item.text && {
-      id: "raw", label: "Bruto", text: item.originalText, title: "A transcrição antes da revisão e das substituições",
+      id: "raw", label: "Original", text: item.originalText, title: "A transcrição antes da revisão e das substituições",
     },
   ].filter(Boolean);
 }
@@ -59,7 +59,7 @@ export function createHistoryController({
     actions.append(save, saveAndCopy, close);
 
     const rule = element("details", "history-rule");
-    const ruleTitle = element("summary", "", "Criar regra para os próximos ditados (opcional)");
+    const ruleTitle = disclosure("Criar regra para os próximos ditados (opcional)");
     const ruleHint = element("p", "",
       "Informe só o trecho que costuma sair errado e como ele deve ficar. A regra vale para os próximos ditados.");
     const fields = element("div", "history-rule-fields");
@@ -74,7 +74,7 @@ export function createHistoryController({
     });
     const addRule = button({ label: "Adicionar substituição" });
     fields.append(addRule);
-    rule.append(ruleTitle, ruleHint, fields);
+    rule.append(ruleTitle.node, ruleHint, fields);
 
     const feedback = element("p", "history-editor-feedback");
     feedback.setAttribute("role", "status");
@@ -97,7 +97,7 @@ export function createHistoryController({
           wrong.value = suggestion.from;
           right.value = suggestion.to;
           rule.open = true;
-          ruleTitle.textContent = "Fazer essa troca também nos próximos ditados?";
+          ruleTitle.label.textContent = "Fazer essa troca também nos próximos ditados?";
         }
         say("Correção salva no histórico.");
         if (rule.open) rule.scrollIntoView({ block: "nearest" });

@@ -1,4 +1,7 @@
 const assert = require("node:assert/strict");
+const { mkdtemp, rm } = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 const {
   extractTranscription,
@@ -65,6 +68,23 @@ test("rejeita perfil de modelo não permitido", () => {
     () => getModelPath("C:\\projeto", "..\\outro"),
     /Perfil de modelo inválido/,
   );
+});
+
+test("diz qual modelo falta baixar, com o nome que a página usa", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "local-flow-whisper-test-"));
+  try {
+    await assert.rejects(
+      transcribeWav({
+        whisperCli: process.execPath,
+        modelsDir: dir,
+        wavBuffer: createPcmWav(),
+        profile: "standard",
+      }),
+      { code: "MODEL_NOT_INSTALLED", message: /^O modelo Medium ainda não foi baixado\. Baixe-o em Modelos / },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("Whisper não inicia um trabalho previamente cancelado", async () => {

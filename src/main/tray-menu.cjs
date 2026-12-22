@@ -1,9 +1,4 @@
-const PROFILE_LABELS = {
-  fast: "Rápido · Small",
-  standard: "Padrão · Medium",
-  accurate: "Precisão · Large V3 Turbo",
-  parakeet: "Veloz e preciso · Parakeet v3",
-};
+const { MODEL_CATALOG } = require("./services/model-installer.cjs");
 
 // The dictation entry follows what the capsule shows right now.
 function dictationItem(state, toggleDictation) {
@@ -65,7 +60,7 @@ function buildTrayTemplate({
     },
     { type: "separator" },
     {
-      label: `Modelo: ${PROFILE_LABELS[profile] || PROFILE_LABELS.standard}`,
+      label: `Modelo: ${(MODEL_CATALOG[profile] || MODEL_CATALOG.standard).name}`,
       enabled: false,
     },
     {

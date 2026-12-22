@@ -37,6 +37,15 @@ export function button({ className = "button secondary tiny", label = "", iconNa
   return node;
 }
 
+// The line that opens and closes a <details>. Its text changes in `label`, so
+// the arrow stays.
+export function disclosure(text = "") {
+  const node = element("summary");
+  const label = element("span", "", text);
+  node.append(icon("chevron"), label);
+  return { node, label };
+}
+
 // What a list says when it has nothing to show.
 export function emptyNote(title, detail = "") {
   const node = element("div", "list-empty");

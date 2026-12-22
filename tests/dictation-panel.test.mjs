@@ -224,6 +224,20 @@ for (const [autoPasted, manualPaste] of [[false, true], [true, false]]) {
   });
 }
 
+// Quem olha o painel tem o cartão com o texto logo abaixo; a cápsula não tem, e
+// por isso é ela que pede para conferir.
+test("o painel diz que o texto foi enviado e a cápsula pede para conferir", async (t) => {
+  const panel = await openPanel(t, {
+    models: ["parakeet", "fast"],
+    answers: { "transcription:run": () => ({ text: "Oi", autoPasted: true }) },
+  });
+  await dictate(panel);
+  assert.equal(text("status"), "Texto enviado");
+  assert.equal(panel.capsule.message, "Colagem enviada; confira o campo.");
+  await panel.change("profileSelect", "fast");
+  assert.equal(panel.capsule.message, "Colagem enviada; confira o campo.");
+});
+
 // Nas primeiras gravações a cápsula ensina que Esc cancela; depois de 20, não.
 test("ensina o Esc nas primeiras gravações", async (t) => {
   const panel = await openPanel(t);

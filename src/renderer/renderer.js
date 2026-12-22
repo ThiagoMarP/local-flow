@@ -45,9 +45,10 @@ const RESTING_STATES = ["idle", "success", "error"];
 const CANCELLABLE_STATES = ["requesting", "recording", "processing", "revising"];
 
 let state = "booting";
-// The whole sentence. The page splits it in a title and a detail; the capsule
-// gets it as it is.
+// The whole sentence. The page splits it in a title and a detail.
 let statusMessage = "Verificando o mecanismo local…";
+// What the capsule says instead, when it needs other words.
+let capsuleMessage = null;
 // False when the app shipped without any speech engine: nothing can be dictated
 // and only a reinstall fixes it.
 let canTranscribe = true;
@@ -150,6 +151,7 @@ const meetingControls = createMeetingControls({
   status: document.querySelector("#meetingStatus"),
   detail: document.querySelector("#meetingStatusDetail"),
   timer: document.querySelector("#meetingTimer"),
+  models: document.querySelector(".meeting-recorder-models"),
   settingsLink: document.querySelector("#meetingSettingsLink"),
   getSettings: settingsController.get,
   isDictating: () => state === "recording" || state === "requesting",
@@ -245,7 +247,7 @@ function publishUiState(overrides = {}) {
   const payload = {
     source: "dictation",
     state: capsuleState(state),
-    message: statusMessage,
+    message: capsuleMessage ?? statusMessage,
     profile: profileSelect.value,
     runId: activeRunId,
     elapsedMs: recording ? Date.now() - recordingStartedAt : 0,
@@ -267,11 +269,10 @@ function syncButtons() {
   discardRecordingButton.disabled = deliveryCommitted || !CANCELLABLE_STATES.includes(state);
 }
 
-// `capsule` replaces fields of what the capsule gets, when its few words must
-// differ from the panel's sentence.
-function setStatus(nextState, message, capsule) {
+function setStatus(nextState, message, forCapsule = null) {
   state = nextState;
   statusMessage = message;
+  capsuleMessage = forCapsule;
   const busy = isBusyState(state);
   settingsController.setDisabled(busy);
   setupController.setDisabled(busy);
@@ -279,7 +280,7 @@ function setStatus(nextState, message, capsule) {
   // Before the page changes: it moves the focus to a button that can be used.
   syncButtons();
   home.show({ state, message, canRetry: Boolean(failedSpeech), committed: deliveryCommitted });
-  publishUiState(capsule);
+  publishUiState();
 }
 
 function reportDictationEvent(event) {
@@ -611,7 +612,7 @@ async function transcribeSpeech(speech, { source, generation, runId }) {
     deliveryNeedsManualPaste = delivery.manualPaste;
     if (delivery.state === "error") home.steps.fail();
     else home.steps.finish(result.autoPasted ? "enviado" : "copiado");
-    setStatus(delivery.state, delivery.message, delivery.capsule);
+    setStatus(delivery.state, delivery.message, delivery.capsuleMessage);
     reportDictationEvent({
       type: "completed",
       source,

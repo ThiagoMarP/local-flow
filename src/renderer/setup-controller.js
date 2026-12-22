@@ -123,7 +123,7 @@ export function createSetupController({
         download(model.profile);
       }
     });
-    const useButton = element("button", "button primary model-use");
+    const useButton = element("button", "button secondary model-use");
     useButton.type = "button";
     useButton.textContent = "Usar este";
     useButton.addEventListener("click", () => onUseModel?.(model.profile));

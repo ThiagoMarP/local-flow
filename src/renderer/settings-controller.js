@@ -15,6 +15,16 @@ const MODE_HINTS = {
   prompt: "A IA transforma a fala em um pedido curto e direto para outra IA.",
 };
 
+// Beside each mode on the open list. The chosen one has the hint above.
+const MODE_NEEDS = {
+  literal: "sem IA",
+  fast: "sem IA",
+  light: "IA se precisar",
+  clean: "com IA",
+  smart: "com IA",
+  prompt: "com IA",
+};
+
 function deepFreeze(value) {
   if (value && typeof value === "object") {
     Object.values(value).forEach(deepFreeze);
@@ -148,7 +158,7 @@ export function createSettingsController({
     sourceLabel: "Frase falada",
     targetLabel: "Texto inserido",
     sourcePlaceholder: "minha assinatura",
-    targetPlaceholder: "Atenciosamente, Thiago",
+    targetPlaceholder: "Atenciosamente, seu nome",
     addLabel: "Adicionar snippet",
     multilineTarget: true,
     maxRows: 50,
@@ -255,7 +265,11 @@ export function createSettingsController({
     meetingProfileSelect.value = settings.meetingProfile;
     maxDurationSelect.value = String(settings.maxRecordingSeconds);
     revisionModeSelect.replaceChildren(
-      ...settings.allowedRevisionModes.map((item) => buildOption(item.value, item.label)),
+      ...settings.allowedRevisionModes.map((item) => {
+        const option = buildOption(item.value, item.label);
+        option.dataset.detail = MODE_NEEDS[item.value] || "";
+        return option;
+      }),
     );
     revisionModeSelect.value = settings.revisionMode;
     revisionEnabledInput.checked = settings.revisionEnabled !== false;
@@ -309,19 +323,16 @@ export function createSettingsController({
     revisionModeSelect.disabled = !enabled;
     revisionModelSelect.disabled = !enabled || withoutModel || !revisionAvailable;
     revisionEnabledInput.closest(".settings-group")?.classList.toggle("is-off", !enabled);
-    ollamaStatus.classList.toggle("is-ready", needsModel && revisionAvailable);
-    ollamaStatus.classList.toggle("error", offline);
-    const text = !enabled
-      ? "Desligada · o texto é colado como foi transcrito"
-      : withoutModel
-        ? "Este tratamento não usa a IA"
-        : revisionAvailable
-          ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
-          : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
+    const text = revisionAvailable
+      ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
+      : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
     // A live region repeats itself when rewritten, even with the same text.
     if (ollamaText.textContent !== text) ollamaText.textContent = text;
     selectPickers.sync();
     const loseFocus = !offline && document.activeElement === ollamaRetry;
+    ollamaStatus.hidden = !needsModel;
+    ollamaStatus.classList.toggle("is-ready", revisionAvailable);
+    ollamaStatus.classList.toggle("error", offline);
     ollamaRetry.hidden = !offline;
     if (loseFocus) {
       selectPickers.focus(revisionModelSelect.disabled ? revisionModeSelect : revisionModelSelect);

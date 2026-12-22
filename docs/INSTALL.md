@@ -29,7 +29,7 @@ No primeiro uso:
 O Parakeet serve para o ditado e para reuniões. Nas reuniões o app pede ao
 Parakeet o horário de cada palavra, que é o que permite intercalar as falas do
 seu microfone com as do áudio do sistema. Escolha o modelo das reuniões em
-**Configurações → Reuniões → Qualidade da transcrição**.
+**Configurações → Reuniões → Modelo de voz**.
 
 Os modelos são baixados de `huggingface.co` e salvos em
 `%APPDATA%\local-flow\models`. Você pode baixar mais de um modelo e alternar

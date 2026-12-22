@@ -204,18 +204,18 @@ test("com o Ollama fechado, só reclama se o tratamento escolhido usa a IA", asy
     settings: { revisionMode: "literal" },
     revision: OFFLINE,
   });
-  assert.equal(retry.hidden, true);
-  assert.match(ollamaStatus.textContent, /Este tratamento não usa a IA/);
+  assert.equal(ollamaStatus.hidden, true);
   change(revisionModeSelect, "clean");
+  assert.equal(ollamaStatus.hidden, false);
   assert.equal(retry.hidden, false);
   assert.match(ollamaStatus.textContent, /O Ollama não respondeu/);
   change(revisionModeSelect, "fast");
-  assert.equal(retry.hidden, true);
+  assert.equal(ollamaStatus.hidden, true);
 });
 
 test("o sinal do Ollama é verde só quando ele responde e vai ser usado", async (t) => {
   const { api, controller, revisionEnabledInput, revisionModeSelect, ollamaStatus, change } = await setup(t);
-  const isReady = () => ollamaStatus.classList.contains("is-ready");
+  const isReady = () => !ollamaStatus.hidden && ollamaStatus.classList.contains("is-ready");
   assert.equal(isReady(), true);
   change(revisionModeSelect, "fast");
   assert.equal(isReady(), false);

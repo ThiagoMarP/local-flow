@@ -15,7 +15,8 @@ function open(t, { dictating = false } = {}) {
   };
   const nodes = {
     startButton: make("button"), stopButton: make("button"),
-    status: make("p"), detail: make("p"), timer: make("span"), settingsLink: make("button"),
+    status: make("p"), detail: make("p"), timer: make("span"),
+    models: make("p"), settingsLink: make("button"),
   };
   const api = { command: null, news: null, events: [], toggled: [], answer: async () => ({ ok: true }) };
   window.localFlow = {
@@ -82,14 +83,17 @@ test("a ordem de gravar abre as fontes, conta o tempo e troca os botões", async
 });
 
 test("parar salva, libera o ditado e o relógio para", async (t) => {
-  const { controls, order, status, detail, timer, seen } = open(t);
+  const { controls, order, status, detail, timer, models, seen } = open(t);
   await order("start");
+  assert.equal(models.hidden, false);
   t.mock.timers.tick(2_000);
   await order("stop");
   assert.equal(controls.phase, "processing");
   assert.equal(controls.blocksDictation, false);
   assert.equal(status.textContent, "Gravação salva");
   assert.match(detail.textContent, /segundo plano/);
+  // O recado ocupa a linha dos modelos: a página não pula.
+  assert.equal(models.hidden, true);
   assert.equal(timer.hidden, true);
   assert.equal(seen.updated, 1);
   const ticks = seen.ticks.length;

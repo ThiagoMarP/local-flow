@@ -45,7 +45,7 @@ transcrever e colar o texto.
 Esta é a configuração usada no dia a dia, pensada para responder rápido e ainda
 entregar texto bem pontuado:
 
-- **Perfil de voz:** Rápido · Small.
+- **Modelo de voz:** Small · rápido.
 - **Tratamento do texto:** Limpo.
 - **Modelo de revisão:** `qwen2.5:3b` no Ollama.
 - **Colar automaticamente:** ligado.
