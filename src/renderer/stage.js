@@ -52,7 +52,7 @@ export function createStage({ backdrop, atom, mark, hero, cards }) {
   // The same cells standing still, for the open page in the sidebar. The height
   // is a multiple of the dither, so it repeats without a seam.
   document.documentElement.style.setProperty("--fade",
-    `url(${ditherFade({ cols: 28, rows: 16, color: "#4d9fff", strength: 0.7 })})`);
+    `url(${ditherFade({ cols: 22, rows: 16, color: "#4d9fff", strength: 0.7 })})`);
 
   return {
     setState: field.setState,
