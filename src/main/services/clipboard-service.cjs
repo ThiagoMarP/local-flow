@@ -1,8 +1,33 @@
+// Another program can hold the Windows clipboard for a moment, and then a write
+// is dropped without an error.
+const WRITE_ATTEMPTS = 5;
+
+const normalizeNewlines = (text) => String(text).replace(/\r\n/g, "\n");
+
 class ClipboardService {
-  constructor({ clipboard, windowsBridge, delay = 450 } = {}) {
+  constructor({ clipboard, windowsBridge, delay = 450, writeRetryMs = 50 } = {}) {
     this.clipboard = clipboard;
     this.windowsBridge = windowsBridge;
     this.delay = delay;
+    this.writeRetryMs = writeRetryMs;
+  }
+
+  // Resolves to true only when the clipboard really holds the text. Pasting
+  // without checking would send whatever was copied before, maybe a password.
+  async write(text) {
+    for (let attempt = 1; ; attempt += 1) {
+      this.clipboard.writeText(text);
+      if (normalizeNewlines(this.clipboard.readText()) === normalizeNewlines(text)) {
+        return true;
+      }
+      if (attempt === WRITE_ATTEMPTS) return false;
+      await new Promise((resolve) => setTimeout(resolve, this.writeRetryMs));
+    }
+  }
+
+  // Leaves the text on the clipboard without pasting; `reason` says why.
+  async copyOnly(text, reason) {
+    return this.fallback(await this.write(text) ? reason : "clipboard-busy");
   }
 
   snapshotText() {
@@ -16,7 +41,7 @@ class ClipboardService {
   }
 
   async insert(text, target, settings) {
-    this.clipboard.writeText(text);
+    if (!(await this.write(text))) return this.fallback("clipboard-busy");
     if (!settings.autoPaste) {
       return this.fallback("auto-paste-disabled");
     }

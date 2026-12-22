@@ -11,7 +11,14 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.filled = 0;
     // The renderer keeps this processor across dictations and asks for a reset
     // before each one, so a partial frame from the last never leaks into it.
-    this.port.onmessage = () => {
+    // "flush" sends that partial frame out when a recording is ending. The reply
+    // comes after it in the same port, so it also marks the last frame.
+    this.port.onmessage = (event) => {
+      if (event.data === "flush") {
+        if (this.filled > 0) this.flush();
+        this.port.postMessage({ flushed: true });
+        return;
+      }
       this.filled = 0;
     };
   }

@@ -36,20 +36,20 @@ function abortError() {
 // so they arrive through attachControls().
 class DictationSession {
   constructor({
-    clipboard,
     clipboardService,
     historyStore,
     logger,
     settingsStore,
     transcriptionPipeline,
+    usageStore,
     windowManager,
   }) {
-    this.clipboard = clipboard;
     this.clipboardService = clipboardService;
     this.historyStore = historyStore;
     this.logger = logger;
     this.settingsStore = settingsStore;
     this.transcriptionPipeline = transcriptionPipeline;
+    this.usageStore = usageStore;
     this.windowManager = windowManager;
     this.shortcutController = null;
     this.hotkeyTrigger = null;
@@ -66,6 +66,10 @@ class DictationSession {
     this.deliveryCommittedRunId = null;
     this.deliveryCommitOrphaned = false;
     this.escapeCancelPending = false;
+    // Set when the screen locks after the speech ended: { runId } of the
+    // dictation that finishes on the clipboard instead of being pasted. A null
+    // runId means the renderer had not named the run yet.
+    this.pasteHeld = null;
     this.cancelledRunIds = new Map();
     this.waitingTranscriptionRunIds = new Set();
   }
@@ -105,6 +109,41 @@ class DictationSession {
     return this.transcriptionRunning ||
       RENDERER_BUSY_STATES.includes(this.dictationRendererState) ||
       SHORTCUT_BUSY_STATES.includes(this.shortcutController?.state);
+  }
+
+  // The dictation is using the microphone, whoever started it (the shortcut or
+  // the panel's button).
+  isRecording() {
+    return this.dictationRendererState === "recording" ||
+      ["starting", "recording"].includes(this.shortcutController?.state);
+  }
+
+  // The user already said everything: only transcription and delivery are left.
+  speechFinished() {
+    if (this.transcriptionRunning &&
+      !this.activeTranscriptionAbortController?.signal.aborted) return true;
+    if (["processing", "revising"].includes(this.dictationRendererState)) return true;
+    // The stop was sent and the renderer is still closing the recording.
+    return this.shortcutController?.state === "processing" &&
+      this.dictationRendererState === "recording";
+  }
+
+  // The screen locked or the computer is going to sleep. An open recording is
+  // discarded, but finished speech is not thrown away: it goes to the history
+  // and the clipboard. Nothing is pasted, since nobody is there to see where.
+  interruptForSystem(reason) {
+    if (!this.speechFinished()) {
+      return { kept: false, cancelled: this.cancel(reason).accepted };
+    }
+    this.pasteHeld = {
+      runId: this.dictationRendererRunId || this.activeTranscriptionRunId,
+    };
+    return { kept: true, cancelled: false };
+  }
+
+  isPasteHeld(runId) {
+    return Boolean(this.pasteHeld) &&
+      (this.pasteHeld.runId === null || this.pasteHeld.runId === runId);
   }
 
   canBeCancelled() {
@@ -147,7 +186,14 @@ class DictationSession {
     }
 
     this.rememberCancelledRun(runId || currentRunId);
-    this.escapeCancelPending = true;
+    this.pasteHeld = null;
+    // Wait for the renderer's answer only when it has something to cancel. A
+    // gesture still looking up its target never reached the renderer, and
+    // waiting for it would leave Escape dead for the whole next dictation.
+    this.escapeCancelPending =
+      RENDERER_BUSY_STATES.includes(this.dictationRendererState) ||
+      (this.transcriptionRunning &&
+        !this.activeTranscriptionAbortController?.signal.aborted);
     this.activeTranscriptionAbortController?.abort();
     shortcutController?.fail();
     this.hotkeyTrigger?.controller.reset();
@@ -185,6 +231,9 @@ class DictationSession {
       this.deliveryCommitOrphaned = true;
     }
     this.shortcutController?.fail();
+    // The next renderer starts at rest; do not leave a recording that died
+    // with this one looking alive to the shortcut.
+    this.shortcutController?.notifyRendererState("idle");
     this.hotkeyTrigger?.controller.reset();
     this.dictationRendererState = "idle";
     this.dictationRendererRunId = null;
@@ -262,28 +311,26 @@ class DictationSession {
       this.deliveryCommittedRunId = runId;
       this.syncEscapeShortcut();
       event.sender.send("transcription:progress", { stage: "delivering", runId });
-      const insertion = shortcutTarget
+      const insertion = shortcutTarget && !this.isPasteHeld(runId)
         ? await this.clipboardService.insert(
             result.text,
             shortcutTarget,
             settings,
           )
-        : (() => {
-            this.clipboard.writeText(result.text);
-            return {
-              autoPasted: false,
-              clipboardRestored: false,
-              reason: "manual-recording",
-            };
-          })();
+        : await this.clipboardService.copyOnly(
+            result.text,
+            this.isPasteHeld(runId) ? "screen-locked" : "manual-recording",
+          );
       if (ownsShortcutRun()) this.shortcutController.complete();
+      const at = Date.now();
+      this.recordUsage(result, at);
       const historyEntry = await this.historyStore
         ?.add({
           text: result.text,
           originalText: result.originalText !== result.text
             ? result.originalText
             : undefined,
-          at: Date.now(),
+          at,
         })
         .catch((error) =>
           this.logger.warn("transcription_history_save_failed", {
@@ -304,14 +351,16 @@ class DictationSession {
         revisionElapsedMs: result.revision.elapsedMs,
         revisionPath: result.revision.path,
         writingProfile: result.personalization.writingProfile,
-        replacementsApplied:
-          result.personalization.replacementsApplied,
-        snippetsExpanded: result.personalization.snippetsExpanded,
+        // Counts under neutral names: the logger redacts any key that mentions
+        // vocabulary, replacements or snippets, numbers included.
+        termsCorrected: result.personalization.vocabularyApplied,
+        rulesApplied: result.personalization.replacementsApplied,
+        readyTextsInserted: result.personalization.snippetsExpanded,
       });
       return {
         ...result,
         historyId: historyEntry?.id || null,
-        copiedToClipboard: true,
+        copiedToClipboard: insertion.reason !== "clipboard-busy",
         ...insertion,
       };
     } catch (error) {
@@ -326,6 +375,7 @@ class DictationSession {
         this.activeTranscriptionRunId = null;
         this.activeTranscriptionShortcutGeneration = null;
       }
+      if (this.isPasteHeld(runId)) this.pasteHeld = null;
       this.transcriptionRunning = false;
       if (this.activeTranscriptionSettled === thisRunSettled) {
         this.activeTranscriptionSettled = null;
@@ -337,6 +387,19 @@ class DictationSession {
         this.deliveryCommitOrphaned = false;
       }
       this.syncEscapeShortcut();
+    }
+  }
+
+  // Usage counters are a courtesy: they never delay or fail a dictation.
+  async recordUsage(result, at) {
+    try {
+      await this.usageStore?.record({
+        text: result.text,
+        at,
+        durationSeconds: result.durationSeconds,
+      });
+    } catch (error) {
+      this.logger.warn("usage_record_failed", { reason: error?.name || "Error" });
     }
   }
 
@@ -354,10 +417,15 @@ class DictationSession {
       }
       this.dictationRendererRunId = null;
       this.escapeCancelPending = false;
+      // Ended before reaching the transcription (no speech, no audio).
+      if (!this.transcriptionRunning) this.pasteHeld = null;
     }
     // The dashboard renderer owns the real microphone state; feed it to the
     // controller so a desynced/stuck shortcut can heal itself on the next press.
     this.shortcutController?.notifyRendererState(this.dictationRendererState);
+    if (this.dictationRendererState === "processing" && !this.wasRunCancelled(runId)) {
+      this.shortcutController?.markProcessing();
+    }
     this.syncEscapeShortcut();
   }
 

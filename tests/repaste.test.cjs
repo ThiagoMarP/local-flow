@@ -111,3 +111,14 @@ test("com destino informado, não captura a janela em foco", async () => {
   assert.equal(calls.inserted[0].target, tray);
   assert.equal(calls.states[0].manualPaste, true);
 });
+
+// Sem nada copiado, "Use Ctrl+V" colaria outra coisa.
+test("área de transferência ocupada vira erro, não aviso de Ctrl+V", async () => {
+  const { paster, calls } = setup({
+    insertResult: { autoPasted: false, clipboardRestored: false, reason: "clipboard-busy" },
+  });
+  assert.equal(await paster.paste(), "failed");
+  assert.equal(calls.states.length, 1);
+  assert.equal(calls.states[0].state, "error");
+  assert.equal(calls.states[0].message, "Área de cópia ocupada");
+});

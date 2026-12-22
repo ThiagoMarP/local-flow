@@ -25,7 +25,8 @@ class ShortcutRegistry {
     this.disableEscape = disableEscape;
     this.syncEscape = syncEscape;
     this.activeShortcut = "CommandOrControl+Shift+Space";
-    this.activeMeetingShortcut = "CommandOrControl+Alt+R";
+    // Read from settings on the first registration, then owned here.
+    this.activeMeetingShortcut = null;
     this.registered = false;
     this.registrationError = "";
     // The repaste shortcut the user chose, or "off". Read from settings on
@@ -44,9 +45,11 @@ class ShortcutRegistry {
     );
   }
 
-  registerMeeting(shortcut = this.settingsStore.get().meetingShortcut) {
+  registerMeeting(
+    shortcut = this.activeMeetingShortcut ?? this.settingsStore.get().meetingShortcut,
+  ) {
     this.activeMeetingShortcut = shortcut;
-    this.globalShortcut.register(shortcut, () => this.onMeeting());
+    return this.globalShortcut.register(shortcut, () => this.onMeeting());
   }
 
   // The paste helper waits for the shortcut's modifiers to be released before
@@ -88,9 +91,22 @@ class ShortcutRegistry {
     );
   }
 
-  replaceMeeting(shortcut) {
-    this.globalShortcut.unregister(this.activeMeetingShortcut);
-    this.registerMeeting(shortcut);
+  // Falls back to the previous shortcut when the new one is taken.
+  updateMeeting(nextShortcut) {
+    const previous = this.activeMeetingShortcut;
+    if (previous) this.globalShortcut.unregister(previous);
+    if (this.registerMeeting(nextShortcut)) return true;
+    if (previous) this.registerMeeting(previous);
+    return false;
+  }
+
+  formatMeeting(accelerator) {
+    return (
+      this.settingsStore
+        ?.getPublic()
+        .allowedMeetingShortcuts?.find((item) => item.value === accelerator)
+        ?.label || accelerator
+    );
   }
 
   registerDictation(shortcut = this.settingsStore.get().shortcut) {

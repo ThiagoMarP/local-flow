@@ -2,13 +2,17 @@
 # transition on stdout:
 #   {"event":"ready"}            hook installed
 #   {"event":"down"}             Ctrl+Win became active (no third key)
-#   {"event":"up"}               the chord was released or cancelled
+#   {"event":"up"}               the chord was released
+#   {"event":"cancel"}           a third key joined it (Ctrl+Win+Arrow...)
 #   {"event":"escape"}           Escape while Ctrl+Win is held
 #   {"event":"error","code":N}   SetWindowsHookEx failed
 #
 # Only key transitions are reported; all gesture timing (tap / double tap /
 # hold) is decided in JS by HotkeyController. A no-op key is injected when the
 # chord engages so a bare Ctrl+Win tap does not open the Start menu.
+#
+# Reads "reset" lines on stdin: key releases are lost while the screen is locked,
+# so the app asks the hook to forget which keys it believed were held.
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
@@ -67,6 +71,8 @@ public static class LocalFlowHotkey {
     static IntPtr _hook = IntPtr.Zero;
     static LowLevelKeyboardProc _proc = HookCallback;
     static bool _lctrl, _rctrl, _lwin, _rwin, _chordActive, _polluted, _escapeDown;
+    // Set by the stdin thread, consumed by the hook thread, which owns the state.
+    static volatile bool _resetRequested;
 
     static bool CtrlDown { get { return _lctrl || _rctrl; } }
     static bool WinDown { get { return _lwin || _rwin; } }
@@ -81,7 +87,25 @@ public static class LocalFlowHotkey {
         keybd_event(VK_NOOP, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
+    public static void RequestReset() { _resetRequested = true; }
+
+    public static void ListenForCommands() {
+        System.Threading.Thread reader = new System.Threading.Thread(delegate() {
+            string line;
+            while ((line = Console.In.ReadLine()) != null) {
+                if (line.Trim() == "reset") RequestReset();
+            }
+        });
+        reader.IsBackground = true;
+        reader.Start();
+    }
+
     static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (_resetRequested) {
+            _resetRequested = false;
+            _lctrl = _rctrl = _lwin = _rwin = false;
+            _chordActive = _polluted = _escapeDown = false;
+        }
         if (nCode == HC_ACTION) {
             KBDLLHOOKSTRUCT data = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(
                 lParam, typeof(KBDLLHOOKSTRUCT));
@@ -119,7 +143,7 @@ public static class LocalFlowHotkey {
                     else if (vk == VK_LWIN) _lwin = true;
                     else if (vk == VK_RWIN) _rwin = true;
                     else {
-                        if (_chordActive) { _chordActive = false; Emit("up"); }
+                        if (_chordActive) { _chordActive = false; Emit("cancel"); }
                         _polluted = CtrlDown && WinDown;
                     }
                     if (!_chordActive && !_polluted && CtrlDown && WinDown
@@ -180,6 +204,7 @@ if ($env:LOCAL_FLOW_HOTKEY_SELFTEST -eq "1") {
 }
 
 if ([LocalFlowHotkey]::Install()) {
+    [LocalFlowHotkey]::ListenForCommands()
     [Console]::Out.WriteLine('{"event":"ready"}')
     [Console]::Out.Flush()
     [LocalFlowHotkey]::Pump()
