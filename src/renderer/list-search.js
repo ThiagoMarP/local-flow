@@ -30,23 +30,25 @@ export function createListSearch(input, onChange, onFound) {
       return !wanted || texts.some((text) => text && fold(text).includes(wanted));
     },
     // `nodes` hold plain text. Chromium paints the ranges; the DOM stays as is.
+    // One letter can be found tens of thousands of times, so the ranges are the
+    // static kind (a live one is worked out again on every change of the page)
+    // and go in one by one (that many arguments overflow the stack).
     mark(nodes) {
-      const { CSS, Highlight, Range } = globalThis;
+      const { CSS, Highlight, StaticRange } = globalThis;
       if (!CSS?.highlights) return;
       const wanted = query();
-      const ranges = [];
+      const highlight = new Highlight();
       for (const { firstChild: text } of wanted ? nodes : []) {
         if (!text?.data) continue;
         const folded = fold(text.data);
         if (folded.length !== text.data.length) continue;
         for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + wanted.length)) {
-          const range = new Range();
-          range.setStart(text, at);
-          range.setEnd(text, at + wanted.length);
-          ranges.push(range);
+          highlight.add(new StaticRange({
+            startContainer: text, startOffset: at, endContainer: text, endOffset: at + wanted.length,
+          }));
         }
       }
-      CSS.highlights.set(name, new Highlight(...ranges));
+      CSS.highlights.set(name, highlight);
     },
   };
 }

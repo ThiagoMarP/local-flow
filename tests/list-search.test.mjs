@@ -61,24 +61,38 @@ test("procura em qualquer um dos textos, sem acento e sem maiúscula", (t) => {
 });
 
 // O realce usa a API do Chromium: o texto da página não é tocado.
+function installHighlights(t) {
+  const painted = new Map();
+  Object.assign(globalThis, {
+    CSS: { highlights: painted },
+    StaticRange: class { constructor(place) { Object.assign(this, place); } },
+    Highlight: class extends Set { constructor(...ranges) { super(ranges); } },
+  });
+  t.after(() => { for (const name of ["CSS", "StaticRange", "Highlight"]) delete globalThis[name]; });
+  return () => [...painted.get("search-historySearch")];
+}
+
 test("marca cada trecho encontrado, na posição do texto original", (t) => {
   const { search, type } = open(t);
-  const painted = new Map();
-  const ranges = class {
-    setStart(node, at) { this.start = at; this.node = node; }
-    setEnd(_node, at) { this.end = at; }
-  };
-  Object.assign(globalThis, {
-    CSS: { highlights: painted }, Range: ranges, Highlight: class { constructor(...items) { this.items = items; } },
-  });
-  t.after(() => { for (const name of ["CSS", "Range", "Highlight"]) delete globalThis[name]; });
+  const marked = installHighlights(t);
   const node = document.createElement("p");
   node.textContent = "Reunião de reunião";
   type("reuniao");
   search.mark([node]);
-  const found = painted.get("search-historySearch").items;
-  assert.deepEqual(found.map(({ start, end }) => [start, end]), [[0, 7], [11, 18]]);
+  assert.deepEqual(marked().map(({ startOffset, endOffset }) => [startOffset, endOffset]), [[0, 7], [11, 18]]);
+  assert.equal(marked()[0].startContainer, node.firstChild);
   type("");
   search.mark([node]);
-  assert.equal(painted.get("search-historySearch").items.length, 0);
+  assert.equal(marked().length, 0);
+});
+
+// Uma letra só, num histórico cheio de ditados longos.
+test("centenas de milhares de achados também são marcados", (t) => {
+  const { search, type } = open(t);
+  const marked = installHighlights(t);
+  const node = document.createElement("p");
+  node.textContent = "a ".repeat(200_000);
+  type("a");
+  search.mark([node]);
+  assert.equal(marked().length, 200_000);
 });
