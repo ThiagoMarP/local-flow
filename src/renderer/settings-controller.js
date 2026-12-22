@@ -1,6 +1,29 @@
+import { ipcErrorMessage } from "./ipc-error.js";
 import { createSelectPickers } from "./select-picker.js";
 import { appendReplacementRule } from "./replacement-rule.js";
 import { createRuleTable } from "./rule-table.js";
+
+const NOT_INSTALLED = "não baixado";
+
+function deepFreeze(value) {
+  if (value && typeof value === "object") {
+    Object.values(value).forEach(deepFreeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function buildOption(value, label) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+function setNote(option, note) {
+  if (note) option.dataset.note = note;
+  else delete option.dataset.note;
+}
 
 export function createSettingsController({
   profileSelect,
@@ -30,6 +53,8 @@ export function createSettingsController({
   shortcutStatus,
   settingsSaveStatus,
   ollamaStatus,
+  // Called with the public settings after each successful save.
+  onSettingsSaved,
 }) {
   const controls = [
     profileSelect,
@@ -56,12 +81,43 @@ export function createSettingsController({
   let ready = false;
   let saveTimer;
   let saveInFlight = Promise.resolve();
-  let busy = false;
+  let pendingSaves = 0;
+  let formFailure = "";
+  let shortcutFailure = "";
+  let voiceProfiles = null;
+  let microphoneRequest = 0;
+  let ollamaCheck = null;
   let revisionAvailable = false;
   let revisionModelCount = 0;
+  // What a recording in progress depends on. Everything else stays editable
+  // while dictating: the options of a dictation are read when it starts.
+  const recordingControls = [
+    profileSelect,
+    microphoneSelect,
+    shortcutSelect,
+    meetingShortcutSelect,
+    repasteShortcutSelect,
+  ];
+  // A shortcut can be refused by Windows, so each one is saved by itself: a
+  // refusal must not hold back the rest of the form.
+  const shortcutSelects = new Map([
+    [shortcutSelect, "shortcut"],
+    [meetingShortcutSelect, "meetingShortcut"],
+    [repasteShortcutSelect, "repasteShortcut"],
+  ]);
   const selectPickers = createSelectPickers(
     controls.filter((control) => control instanceof HTMLSelectElement),
   );
+
+  const ollamaText = ollamaStatus.lastElementChild;
+  ollamaText.setAttribute("aria-live", "polite");
+  const ollamaRetry = document.createElement("button");
+  ollamaRetry.type = "button";
+  ollamaRetry.className = "button ghost tiny";
+  ollamaRetry.textContent = "Verificar de novo";
+  ollamaRetry.hidden = true;
+  ollamaRetry.addEventListener("click", () => refreshOllama());
+  ollamaStatus.append(ollamaRetry);
 
   const replacementTable = createRuleTable({
     container: replacementRulesTable,
@@ -122,8 +178,11 @@ export function createSettingsController({
       body.className = "rule-test-text";
       body.textContent = result.text;
       const meta = document.createElement("small");
+      const replaced = result.replacementsApplied;
+      const expanded = result.snippetsExpanded;
       meta.textContent =
-        `${result.replacementsApplied} substituição(ões) · ${result.snippetsExpanded} snippet(s)`;
+        `${replaced} ${replaced === 1 ? "substituição" : "substituições"} · ` +
+        `${expanded} ${expanded === 1 ? "snippet" : "snippets"}`;
       ruleTestOutput.replaceChildren(body, meta);
       ruleTestOutput.hidden = false;
     } catch {
@@ -169,60 +228,30 @@ export function createSettingsController({
     profileSelect.value = settings.profile;
     vocabularyInput.value = settings.vocabulary.join(", ");
     shortcutSelect.replaceChildren(
-      ...settings.allowedShortcuts.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedShortcuts.map((item) => buildOption(item.value, item.label)),
     );
     shortcutSelect.value = settings.shortcut;
     meetingShortcutSelect.replaceChildren(
-      ...settings.allowedMeetingShortcuts.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedMeetingShortcuts.map((item) => buildOption(item.value, item.label)),
     );
     meetingShortcutSelect.value = settings.meetingShortcut;
     repasteShortcutSelect.replaceChildren(
-      ...settings.allowedRepasteShortcuts.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedRepasteShortcuts.map((item) => buildOption(item.value, item.label)),
     );
     repasteShortcutSelect.value = settings.repasteShortcut;
     meetingCaptureModeSelect.replaceChildren(
-      ...settings.allowedMeetingCaptureModes.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedMeetingCaptureModes.map((item) => buildOption(item.value, item.label)),
     );
     meetingCaptureModeSelect.value = settings.meetingCaptureMode;
     meetingProfileSelect.value = settings.meetingProfile;
     maxDurationSelect.value = String(settings.maxRecordingSeconds);
     revisionModeSelect.replaceChildren(
-      ...settings.allowedRevisionModes.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedRevisionModes.map((item) => buildOption(item.value, item.label)),
     );
     revisionModeSelect.value = settings.revisionMode;
     revisionEnabledInput.checked = settings.revisionEnabled !== false;
     writingProfileSelect.replaceChildren(
-      ...settings.allowedWritingProfiles.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.value;
-        option.textContent = item.label;
-        return option;
-      }),
+      ...settings.allowedWritingProfiles.map((item) => buildOption(item.value, item.label)),
     );
     writingProfileSelect.value = settings.writingProfile;
     replacementTable.set(settings.replacements);
@@ -237,18 +266,21 @@ export function createSettingsController({
   }
 
   function configureRevision(revision, selectedModel, meetingSummaryModel) {
+    const installed = revision?.models || [];
     revisionAvailable = Boolean(revision?.available);
-    revisionModelCount = revision?.models?.length || 0;
+    revisionModelCount = installed.length;
     const models = [...new Set([
       selectedModel,
       meetingSummaryModel,
-      ...(revision?.models || []),
+      ...installed,
     ].filter(Boolean))];
+    // Offline, nobody knows what is installed: say nothing about it.
+    const isMissing = (model) =>
+      revisionAvailable && !installed.includes(model) && !installed.includes(`${model}:latest`);
     const buildOptions = () =>
       models.map((model) => {
-        const option = document.createElement("option");
-        option.value = model;
-        option.textContent = model;
+        const option = buildOption(model, model);
+        setNote(option, isMissing(model) ? NOT_INSTALLED : "");
         return option;
       });
     revisionModelSelect.replaceChildren(...buildOptions());
@@ -256,84 +288,195 @@ export function createSettingsController({
     meetingSummaryModelSelect.replaceChildren(...buildOptions());
     meetingSummaryModelSelect.value = meetingSummaryModel;
     syncRevisionControls();
-    selectPickers.sync();
   }
 
   function syncRevisionControls() {
     const enabled = revisionEnabledInput.checked;
-    revisionModeSelect.disabled = busy || !enabled;
+    const quick = revisionModeSelect.value === "fast";
+    const offline = enabled && !quick && !revisionAvailable;
+    revisionModeSelect.disabled = !enabled;
     revisionModelSelect.disabled =
-      busy ||
       !enabled ||
       !revisionAvailable ||
       ["literal", "fast"].includes(revisionModeSelect.value);
     revisionEnabledInput.closest(".settings-group")?.classList.toggle("is-off", !enabled);
-    if (!enabled) {
-      ollamaStatus.classList.remove("error");
-      ollamaStatus.lastElementChild.textContent =
-        "Desligada · o texto é colado como foi transcrito";
-      selectPickers.sync();
-      return;
-    }
-    const quick = revisionModeSelect.value === "fast";
-    ollamaStatus.classList.toggle("error", !revisionAvailable && !quick);
-    ollamaStatus.lastElementChild.textContent = quick
-      ? "Limpeza rápida · sem chamada ao modelo"
-      : revisionAvailable
-        ? `Ollama local · ${revisionModelCount} modelo(s)`
-        : "Ollama offline · modos com IA mantêm o original";
+    ollamaStatus.classList.toggle("error", offline);
+    const text = !enabled
+      ? "Desligada · o texto é colado como foi transcrito"
+      : quick
+        ? "Limpeza rápida · sem chamada ao modelo"
+        : revisionAvailable
+          ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
+          : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
+    // A live region repeats itself when rewritten, even with the same text.
+    if (ollamaText.textContent !== text) ollamaText.textContent = text;
     selectPickers.sync();
+    const loseFocus = !offline && document.activeElement === ollamaRetry;
+    ollamaRetry.hidden = !offline;
+    if (loseFocus) {
+      selectPickers.focus(revisionModelSelect.disabled ? revisionModeSelect : revisionModelSelect);
+    }
+  }
+
+  // Ollama can be opened, closed or given a new model at any time. Asks again
+  // and keeps what the person has chosen. Resolves to whether it answered.
+  function refreshOllama() {
+    if (!current) return Promise.resolve(false);
+    ollamaCheck ||= (async () => {
+      ollamaRetry.textContent = "Verificando…";
+      ollamaRetry.setAttribute("aria-busy", "true");
+      let revision = null;
+      try {
+        revision = (await window.localFlow.getSetupStatus()).ollama;
+      } catch {
+        // No answer is the same as offline.
+      }
+      ollamaCheck = null;
+      ollamaRetry.textContent = "Verificar de novo";
+      ollamaRetry.removeAttribute("aria-busy");
+      configureRevision(
+        revision,
+        revisionModelSelect.value || current.revisionModel,
+        meetingSummaryModelSelect.value || current.meetingSummaryModel,
+      );
+      return revisionAvailable;
+    })();
+    return ollamaCheck;
+  }
+
+  // Marks the voice models that are not installed. A dictation model that is
+  // not there cannot be the chosen one: the first installed model takes its
+  // place through the select, so it is saved like any other choice.
+  // Returns how many models are installed.
+  function applyProfileAvailability(profiles) {
+    if (!profiles) return 0;
+    voiceProfiles = profiles;
+    const isAvailable = (option) => Boolean(profiles[option.value]?.available);
+    for (const select of [profileSelect, meetingProfileSelect]) {
+      for (const option of select.options) {
+        option.disabled = !isAvailable(option);
+        setNote(option, option.disabled ? NOT_INSTALLED : "");
+      }
+    }
+    if (ready && !profiles[profileSelect.value]?.available) {
+      const firstAvailable = [...profileSelect.options].find(isAvailable);
+      if (firstAvailable) {
+        profileSelect.value = firstAvailable.value;
+        profileSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    selectPickers.sync();
+    return Object.values(profiles).filter((profile) => profile?.available).length;
   }
 
   async function refreshMicrophones() {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const microphones = devices.filter(
-      (device) => device.kind === "audioinput",
-    );
-    const selected = current?.microphoneId || "default";
-    microphoneSelect.replaceChildren();
-
-    const defaultOption = document.createElement("option");
-    defaultOption.value = "default";
-    defaultOption.textContent = "Padrão do Windows";
-    microphoneSelect.append(defaultOption);
-
-    microphones.forEach((device, index) => {
-      const option = document.createElement("option");
-      option.value = device.deviceId;
-      option.textContent = device.label || `Microfone ${index + 1}`;
-      microphoneSelect.append(option);
-    });
-    microphoneSelect.value = [...microphoneSelect.options].some(
-      (option) => option.value === selected,
-    )
-      ? selected
-      : "default";
+    const request = ++microphoneRequest;
+    let devices = [];
+    try {
+      devices = await navigator.mediaDevices.enumerateDevices();
+    } catch {
+      // The saved choice still has to be on the list below.
+    }
+    if (request !== microphoneRequest) return;
+    const options = [buildOption("default", "Padrão do Windows")];
+    devices
+      .filter((device) => device.kind === "audioinput" && device.deviceId && device.deviceId !== "default")
+      .forEach((device, index) => {
+        options.push(buildOption(device.deviceId, device.label || `Microfone ${index + 1}`));
+      });
+    // An unplugged microphone stays chosen: falling back here would save
+    // "default" with the next change, and plugging it in would not bring it back.
+    const selected = (ready && microphoneSelect.value) || current?.microphoneId || "default";
+    if (!options.some((option) => option.value === selected)) {
+      options.push(buildOption(selected, "Microfone salvo (desconectado)"));
+    }
+    microphoneSelect.replaceChildren(...options);
+    microphoneSelect.value = selected;
     selectPickers.sync();
   }
 
-  function persist() {
-    if (!ready) return Promise.resolve(null);
-    const draft = readForm();
-    const saving = saveInFlight.catch(() => {}).then(async () => {
-      settingsSaveStatus.textContent = "Salvando…";
-      settingsSaveStatus.className = "settings-save-status saving";
+  function showSaveStatus(state, text) {
+    settingsSaveStatus.dataset.state = state;
+    settingsSaveStatus.className =
+      `settings-save-status${state === "saved" ? "" : ` ${state}`}`;
+    settingsSaveStatus.textContent = text;
+  }
+
+  // Saves run one at a time, in order. Resolves to the saved settings, or to
+  // null after a failure. `onDone` receives the error text ("" when it saved).
+  function enqueueSave(patch, onDone) {
+    pendingSaves += 1;
+    showSaveStatus("saving", "Salvando…");
+    const saving = saveInFlight.then(async () => {
+      let saved = null;
+      let error = "";
       try {
-        const settings = await window.localFlow.updateSettings(draft);
-        current = settings;
-        settingsSaveStatus.textContent = "Salvo localmente";
-        settingsSaveStatus.className = "settings-save-status";
-        return settings;
-      } catch (error) {
-        settingsSaveStatus.textContent = error.message;
-        settingsSaveStatus.className = "settings-save-status error";
-        apply(current);
-        await refreshMicrophones();
-        return null;
+        saved = await window.localFlow.updateSettings(patch);
+        current = saved;
+      } catch (reason) {
+        error = ipcErrorMessage(reason);
+      }
+      onDone(error);
+      pendingSaves -= 1;
+      if (pendingSaves === 0) {
+        const failure = formFailure || shortcutFailure;
+        shortcutFailure = "";
+        if (failure) showSaveStatus("error", failure);
+        else showSaveStatus("saved", "Salvo");
+      }
+      if (saved) onSettingsSaved?.(saved);
+      return saved;
+    });
+    saveInFlight = saving.catch(() => {});
+    return saving;
+  }
+
+  // The form keeps what was typed when a save fails: the next change sends it
+  // again, and an unfinished rule is not thrown away.
+  function persist() {
+    window.clearTimeout(saveTimer);
+    if (!ready) return Promise.resolve(null);
+    const patch = readForm();
+    for (const key of shortcutSelects.values()) delete patch[key];
+    return enqueueSave(patch, (error) => {
+      // It stays until the form is saved: a shortcut saved meanwhile does not
+      // mean the rest was.
+      formFailure = error && `Não foi salvo. ${error}`;
+    });
+  }
+
+  function showShortcutError(select, text) {
+    const field = select.closest(".field");
+    const trigger = field.querySelector(".select-trigger");
+    const id = `${select.id}Error`;
+    field.querySelector(`#${id}`)?.remove();
+    trigger?.removeAttribute("aria-describedby");
+    if (!text) return;
+    const note = document.createElement("p");
+    note.id = id;
+    note.className = "field-note";
+    note.dataset.tone = "error";
+    note.setAttribute("role", "alert");
+    note.textContent = text;
+    field.append(note);
+    trigger?.setAttribute("aria-describedby", id);
+  }
+
+  function saveShortcut(select, key) {
+    showShortcutError(select, "");
+    if (!ready) return;
+    const chosen = select.value;
+    enqueueSave({ [key]: chosen }, (error) => {
+      if (!error) return;
+      shortcutFailure = "Atalho não alterado.";
+      // Someone may have picked another one while this was being refused.
+      if (select.value === chosen) {
+        select.value = current[key];
+        selectPickers.sync();
+        const label = select.selectedOptions[0]?.textContent.trim();
+        showShortcutError(select, `${error} Voltou para "${label}".`);
       }
     });
-    saveInFlight = saving;
-    return saving;
   }
 
   async function addReplacementRule(from, to) {
@@ -344,13 +487,15 @@ export function createSettingsController({
     await saveInFlight;
     const rules = appendReplacementRule(readForm().replacements, from, to);
     const added = rules[rules.length - 1];
-    replacementTable.set(rules);
+    // Only this row changes: the others may still be half typed.
+    const undo = replacementTable.add(added);
+    if (!undo) throw new Error("Limite de 100 regras atingido.");
     const saved = await persist();
     if (!saved?.replacements.some((rule) =>
       rule.from === added.from && rule.to === added.to)) {
+      undo();
       throw new Error("Não foi possível salvar a regra.");
     }
-    replacementTable.set(saved.replacements);
   }
 
   function scheduleSave() {
@@ -360,7 +505,11 @@ export function createSettingsController({
   }
 
   const liveInputs = new Set([vocabularyInput]);
+  for (const [select, key] of shortcutSelects) {
+    select.addEventListener("change", () => saveShortcut(select, key));
+  }
   for (const control of controls) {
+    if (shortcutSelects.has(control)) continue;
     control.addEventListener(
       liveInputs.has(control) ? "input" : "change",
       scheduleSave,
@@ -385,9 +534,24 @@ export function createSettingsController({
     getDraft() {
       return { ...current, ...readForm() };
     },
+    // What one dictation uses, as the form is now. Take it when the recording
+    // starts: later edits belong to the next one.
+    getDictationOptions() {
+      const form = readForm();
+      return deepFreeze({
+        profile: form.profile,
+        vocabulary: form.vocabulary,
+        revisionEnabled: form.revisionEnabled,
+        revisionMode: form.revisionMode,
+        revisionModel: form.revisionModel,
+        writingProfile: form.writingProfile,
+        replacements: form.replacements,
+        snippets: form.snippets,
+      });
+    },
+    refreshOllama,
+    applyProfileAvailability,
     addReplacementRule,
-    // A mode picked elsewhere (the tray) and already saved by main: reflect it
-    // without saving again.
     // Switched from the tray and already saved by main: reflect it only.
     applyRevisionEnabled(enabled) {
       revisionEnabledInput.checked = enabled !== false;
@@ -414,19 +578,15 @@ export function createSettingsController({
             restoreClipboard: false,
           });
         } catch {
-          settingsSaveStatus.textContent =
-            "Não foi possível atualizar a configuração do clipboard.";
-          settingsSaveStatus.className = "settings-save-status error";
+          showSaveStatus("error", "Não foi possível atualizar a configuração da área de transferência.");
         }
       }
       ready = true;
+      // The models may have been listed before the saved choice was known.
+      applyProfileAvailability(voiceProfiles);
     },
     setDisabled(disabled) {
-      busy = disabled;
-      for (const control of controls) control.disabled = disabled;
-      replacementTable.setDisabled(disabled);
-      snippetTable.setDisabled(disabled);
-      syncRevisionControls();
+      for (const control of recordingControls) control.disabled = disabled;
       selectPickers.sync();
     },
   };
