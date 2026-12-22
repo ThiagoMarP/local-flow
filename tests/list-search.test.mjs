@@ -9,10 +9,12 @@ function open(t) {
   const input = document.createElement("input");
   input.id = "historySearch";
   let changes = 0;
-  const search = createListSearch(input, () => { changes += 1; });
+  let news = 0;
+  const search = createListSearch(input, () => { changes += 1; }, () => { news += 1; });
   return {
     search,
     changes: () => changes,
+    news: () => news,
     type(text) {
       input.value = text;
       input.dispatchEvent(new Event("input"));
@@ -29,6 +31,21 @@ test("a lista só é refeita quando a digitação dá uma pausa", (t) => {
   assert.equal(changes(), 0);
   t.mock.timers.tick(20);
   assert.equal(changes(), 1);
+});
+
+test("o resultado é dito uma vez, depois que a digitação termina", (t) => {
+  const { type, news } = open(t);
+  type("re");
+  t.mock.timers.tick(500);
+  type("reu");
+  t.mock.timers.tick(599);
+  assert.equal(news(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(news(), 1);
+  // Sem busca, não há resultado a dizer.
+  type("");
+  t.mock.timers.tick(1_000);
+  assert.equal(news(), 1);
 });
 
 test("procura em qualquer um dos textos, sem acento e sem maiúscula", (t) => {

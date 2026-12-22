@@ -121,6 +121,17 @@ test("o download é uma barra de progresso com valor", async () => {
   assert.equal(row(0).main.textContent, "Cancelar");
 });
 
+test("os botões dizem de qual modelo são", async () => {
+  const { row, models, controller } = await setup();
+  const names = (index) => [row(index).main, row(index).use].map((node) => node.getAttribute("aria-label"));
+  assert.deepEqual(names(1), ["Baixar Parakeet v3", "Usar este: Parakeet v3"]);
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(names(1)[0], "Baixar novamente Parakeet v3");
+  row(0).main.click();
+  assert.equal(names(0)[0], "Cancelar download do Small");
+});
+
 test("cancelar não é erro: a linha volta a não baixado", async () => {
   const { row, request, said } = await setup();
   row(0).main.click();

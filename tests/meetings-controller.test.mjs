@@ -33,7 +33,7 @@ async function open(t, meetings = [DONE, FAILED]) {
     return node;
   };
   const [listEl, countEl, searchEl] = [make("div"), make("span"), make("input")];
-  const state = { meetings: structuredClone(meetings), copied: [], asked: [] };
+  const state = { meetings: structuredClone(meetings), copied: [], asked: [], said: [] };
   window.localFlow = {
     getMeetings: async () => structuredClone(state.meetings),
     async getMeeting(id) {
@@ -53,7 +53,9 @@ async function open(t, meetings = [DONE, FAILED]) {
     },
     async copyText(text) { state.copied.push(text); },
   };
-  const controller = createMeetingsController({ listEl, countEl, searchEl });
+  const controller = createMeetingsController({
+    listEl, countEl, searchEl, onAnnounce: (text) => state.said.push(text),
+  });
   await controller.refresh();
   const cards = () => listEl.querySelectorAll(".meeting-card");
   return {
@@ -208,7 +210,7 @@ test("excluir pergunta antes e leva o foco ao cartão vizinho", async (t) => {
 });
 
 test("a busca olha o resumo, o título e a data", async (t) => {
-  const { cards, searchEl, Event, countEl } = await open(t);
+  const { cards, searchEl, Event, countEl, state } = await open(t);
   const look = async (text) => {
     searchEl.value = text;
     searchEl.dispatchEvent(new Event("input"));
@@ -219,7 +221,20 @@ test("a busca olha o resumo, o título e a data", async (t) => {
   assert.deepEqual(await look("CONTRATO"), ["Orçamento do site"]);
   assert.equal(countEl.textContent, "1 de 2");
   assert.deepEqual(await look("ontem"), ["Reunião de 21/12"]);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(state.said, ["1 reunião encontrada"]);
   assert.deepEqual(await look(""), ["Orçamento do site", "Reunião de 21/12"]);
+});
+
+test("cada cartão tem o nome da reunião, e o botão de excluir diz qual é", async (t) => {
+  const { cards, document, click } = await open(t);
+  const [card] = cards();
+  const name = document.body.querySelector(`#${card.getAttribute("aria-labelledby")}`);
+  assert.equal(name.textContent, "Orçamento do site");
+  const remove = card.querySelector(".danger");
+  assert.equal(remove.getAttribute("aria-label"), "Excluir reunião de 22/12 às 15:00");
+  await click(remove);
+  assert.equal(remove.getAttribute("aria-label"), "Excluir reunião?");
 });
 
 test("o título vem do resumo, e o genérico dá lugar à data", () => {

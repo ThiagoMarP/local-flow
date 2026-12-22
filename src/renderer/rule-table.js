@@ -1,7 +1,7 @@
 // Editable table of source → target rules (Substituições and Snippets),
 // replacing the old "origem => destino" textarea syntax. The saved shape is
 // unchanged: [{ from, to }] and [{ trigger, expansion }].
-import { element, icon } from "./dom.js";
+import { element, icon, setText } from "./dom.js";
 
 export function rowsToRules(rows, { sourceKey, targetKey }) {
   return rows
@@ -93,7 +93,7 @@ export function createRuleTable({
       const text = issue ? issue.text({ sourceLabel, targetLabel }) : "";
       row.classList.toggle("has-issue", Boolean(issue));
       note.hidden = !issue;
-      if (note.textContent !== text) note.textContent = text;
+      setText(note, text);
       for (const [name, input] of [["source", sourceOf(row)], ["target", targetOf(row)]]) {
         const faulty = issue?.field === name;
         input.setAttribute("aria-invalid", String(faulty));

@@ -1,9 +1,12 @@
+import { setText } from "./dom.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createSelectPickers } from "./select-picker.js";
 import { appendReplacementRule } from "./replacement-rule.js";
 import { createRuleTable } from "./rule-table.js";
 
 const NOT_INSTALLED = "não baixado";
+// While someone types, every pause saves. One "Salvo" out loud is enough.
+const SAVED_NEWS_MS = 1500;
 
 // Under "Tratamento do texto": what the chosen mode does with the speech.
 const MODE_HINTS = {
@@ -74,6 +77,8 @@ export function createSettingsController({
   ollamaStatus,
   // Called with the public settings after each successful save.
   onSettingsSaved,
+  // Short sentences for a screen reader.
+  onAnnounce,
 }) {
   const controls = [
     profileSelect,
@@ -103,6 +108,7 @@ export function createSettingsController({
   let pendingSaves = 0;
   let formFailure = "";
   let shortcutFailure = "";
+  let savedNewsTimer;
   let voiceProfiles = null;
   let microphoneRequest = 0;
   let ollamaCheck = null;
@@ -326,8 +332,7 @@ export function createSettingsController({
     const text = revisionAvailable
       ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
       : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
-    // A live region repeats itself when rewritten, even with the same text.
-    if (ollamaText.textContent !== text) ollamaText.textContent = text;
+    setText(ollamaText, text);
     selectPickers.sync();
     const loseFocus = !offline && document.activeElement === ollamaRetry;
     ollamaStatus.hidden = !needsModel;
@@ -419,6 +424,9 @@ export function createSettingsController({
   function showSaveStatus(state, text) {
     settingsSaveStatus.dataset.state = state;
     settingsSaveStatus.textContent = text;
+    window.clearTimeout(savedNewsTimer);
+    if (state === "error") onAnnounce?.(text);
+    if (state === "saved") savedNewsTimer = window.setTimeout(() => onAnnounce?.(text), SAVED_NEWS_MS);
   }
 
   // Saves run one at a time, in order. Resolves to the saved settings, or to

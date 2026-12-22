@@ -57,8 +57,8 @@
             <svg class="icon" aria-hidden="true"><use href="#icon-meetings" /></svg>
             <span class="nav-label">Reuniões</span>
             <span class="nav-live" id="meetingsNavLive" hidden>
-              <span class="visually-hidden">Gravando há</span>
-              <span id="meetingsNavTime">00:00</span>
+              <span class="visually-hidden">Gravando</span>
+              <span id="meetingsNavTime" aria-hidden="true">00:00</span>
             </span>
           </button>
           <button class="nav-item" data-page="settings" type="button" title="Configurações (Ctrl+4 ou Ctrl+,)">
@@ -274,7 +274,7 @@
         <section class="page" data-page="settings" hidden>
           <header class="page-header">
             <h1 tabindex="-1">Configurações</h1>
-            <span class="settings-save-status" id="settingsSaveStatus" data-state="saved" role="status">Salvo localmente</span>
+            <span class="settings-save-status" id="settingsSaveStatus" data-state="saved">Salvo localmente</span>
           </header>
           <div class="section-tabs" role="tablist" aria-label="Seções das configurações">
             <button type="button" role="tab" id="tabDictation" data-section="settingsDictation" aria-controls="settingsDictation" aria-selected="true">Ditado</button>

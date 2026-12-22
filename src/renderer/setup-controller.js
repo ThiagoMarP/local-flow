@@ -1,4 +1,5 @@
 import { createFocusKeeper, element, pressOnce, setText } from "./dom.js";
+import { PROFILE_NAMES } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 
 const GIGABYTE = 1024 * 1024 * 1024;
@@ -119,6 +120,7 @@ export function createSetupController({
     pressOnce(button);
     const useButton = element("button", "button secondary model-use", "Usar este");
     useButton.type = "button";
+    useButton.setAttribute("aria-label", `Usar este: ${PROFILE_NAMES[model.profile] || model.name}`);
     useButton.addEventListener("click", () => onUseModel?.(model.profile));
     action.append(progress, button, useButton);
     li.append(info, action);
@@ -178,6 +180,8 @@ export function createSetupController({
     else showNote(entry, "info", "");
     entry.focus.hold();
     setText(entry.button, actions.main.label);
+    entry.button.setAttribute("aria-label",
+      `${actions.main.label}${isDownloading ? " download do" : ""} ${PROFILE_NAMES[model.profile] || model.name}`);
     entry.button.dataset.role = actions.main.role;
     entry.button.disabled = actions.main.disabled;
     entry.useButton.hidden = !actions.use;

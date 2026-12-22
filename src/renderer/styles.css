@@ -16,6 +16,8 @@
   --hover: rgba(140, 170, 255, 0.09);
   --line: rgba(140, 170, 255, 0.14);
   --line-strong: rgba(140, 170, 255, 0.28);
+  /* What can be filled in or switched has an edge that can be seen: 3 to 1. */
+  --line-field: rgba(140, 170, 255, 0.55);
 
   --text: #eaf0ff;
   --text-2: #aab6d8;
@@ -723,7 +725,7 @@ textarea,
   width: 100%;
   height: 38px;
   padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-field);
   border-radius: var(--radius);
   background: rgba(5, 8, 21, 0.72);
   transition: border-color var(--quick), background-color var(--quick);
@@ -745,7 +747,7 @@ textarea {
 input:not([type="checkbox"]):hover,
 textarea:hover,
 .select-trigger:hover:not(:disabled) {
-  border-color: rgba(140, 170, 255, 0.46);
+  border-color: rgba(140, 170, 255, 0.85);
 }
 
 input:not([type="checkbox"]):focus-visible,
@@ -776,7 +778,7 @@ input[role="switch"] {
   flex: none;
   width: 38px;
   height: 22px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-field);
   border-radius: 6px;
   background: rgba(5, 8, 21, 0.8);
   cursor: pointer;
@@ -2286,13 +2288,16 @@ input.rule-target {
   }
 
   .brand strong,
-  .nav-label,
-  .model-in-use {
+  .nav-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+
+  .model-in-use {
+    display: none;
   }
 
   .nav-item {
@@ -2397,26 +2402,54 @@ input.rule-target {
     display: none;
   }
 
-  .nav-item.active,
-  .section-tabs button[aria-selected="true"],
-  .chip[aria-pressed="true"],
-  .select-option[data-active="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-
   .button,
   .nav-item,
   .week-day {
     border: 1px solid ButtonBorder;
   }
 
+  /* The chosen one has a border, so the outline only means the keyboard. */
+  .nav-item.active,
+  .section-tabs button[aria-selected="true"],
+  .chip[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+
+  .select-option[data-active="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible {
+    outline: 2px solid ButtonText !important;
+    outline-offset: 2px;
+  }
+
+  .section-tabs button:focus-visible {
+    outline-offset: -5px;
+  }
+
   .week-bar,
   .cell-bar,
   .model-progress,
   .step-marker i,
-  .status-dot,
-  input[role="switch"]::before {
+  .status-dot {
     forced-color-adjust: none;
+  }
+
+  input[role="switch"]::before {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  input[role="switch"]:checked,
+  .meeting-box.checked {
+    border-color: Highlight;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  input[role="switch"]:checked::before {
+    background: HighlightText;
   }
 }

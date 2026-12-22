@@ -129,6 +129,7 @@ const settingsController = createSettingsController({
   settingsSaveStatus: document.querySelector("#settingsSaveStatus"),
   ollamaStatus: document.querySelector("#ollamaStatus"),
   onSettingsSaved: showShortcuts,
+  onAnnounce: announce,
 });
 const setupController = createSetupController({
   summaryStatus: document.querySelector("#setupSummaryStatus"),
@@ -138,12 +139,13 @@ const setupController = createSetupController({
   onModelsChanged: applyProfileAvailability,
   onSetupRequired: () => pages.open("models"),
   onUseModel: useModel,
-  onAnnounce: (text) => { announcer.textContent = text; },
+  onAnnounce: announce,
 });
 const meetingsController = createMeetingsController({
   listEl: document.querySelector("#meetingsList"),
   countEl: document.querySelector("#meetingsCount"),
   searchEl: document.querySelector("#meetingsSearch"),
+  onAnnounce: announce,
 });
 const meetingControls = createMeetingControls({
   startButton: document.querySelector("#meetingStartButton"),
@@ -174,6 +176,7 @@ const historyController = createHistoryController({
       lastTranscription.show(items[0] || null);
     }
   },
+  onAnnounce: announce,
 });
 const week = createWeekActivity({
   chart: document.querySelector("#weekChart"),
@@ -208,6 +211,11 @@ const microphone = createMicrophone({
   onFrame: handleCaptureFrame,
   onLost: handleMicrophoneLost,
 });
+
+// Always written again: the same sentence twice is news twice.
+function announce(text) {
+  announcer.textContent = text;
+}
 
 // ----- What the rest of the page and the capsule see of a dictation -----
 

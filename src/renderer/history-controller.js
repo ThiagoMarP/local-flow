@@ -10,6 +10,8 @@ import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
 import { suggestRule } from "./replacement-rule.js";
 
+const NOTHING_FOUND = "Nenhuma transcrição com esse texto";
+
 const keyOf = (item) => item.id || `at-${item.at}`;
 const currentText = (item) => item.correctedText || item.text;
 
@@ -36,12 +38,17 @@ export function createHistoryController({
   onCorrected,
   // Something was deleted; receives what is left.
   onRemoved,
+  // Short sentences for a screen reader.
+  onAnnounce,
 }) {
   const rows = new Map();
   const groups = new Map();
   let items = [];
   let generation = 0;
-  const search = createListSearch(searchInput, render);
+  const search = createListSearch(searchInput, render, () => {
+    const found = visibleRows().length;
+    onAnnounce?.(found ? plural(found, "transcrição encontrada", "transcrições encontradas") : NOTHING_FOUND);
+  });
 
   function createEditor(row) {
     const node = element("div", "history-editor");
@@ -162,6 +169,15 @@ export function createHistoryController({
     removeButton.append(element("span", "button-label"));
     actions.append(versionsButton, copyButton, editButton, removeButton);
     node.append(time, body, actions);
+    // The same four buttons are on every row: their names say which row it is.
+    for (const [control, name] of [
+      [versionsButton, "Ver as versões do ditado"],
+      [copyButton, "Copiar o ditado"],
+      [editButton, "Editar o ditado"],
+      [removeButton, "Excluir o ditado"],
+    ]) {
+      control.setAttribute("aria-label", first.at ? `${name} de ${timeLabel(first.at)}` : name);
+    }
 
     let editor = null;
     let shown = "final";
@@ -325,7 +341,7 @@ export function createHistoryController({
     syncChildren(list, shown.length
       ? [...byDay].map(([day, dayItems]) => group(day, dayItems))
       : [items.length
-          ? emptyNote("Nenhuma transcrição com esse texto")
+          ? emptyNote(NOTHING_FOUND)
           : emptyNote("Nenhuma transcrição ainda",
               "Dite com o atalho, em qualquer programa. Cada texto fica guardado aqui, só neste computador.")]);
     search.mark(visibleRows().map((row) => row.text));

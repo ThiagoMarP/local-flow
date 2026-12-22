@@ -29,7 +29,7 @@ async function open(t, items = ITEMS) {
   label.textContent = "Limpar histórico";
   clearButton.append(label);
 
-  const state = { items: structuredClone(items), copied: [], rules: [], removed: [], corrected: [], ruleError: "" };
+  const state = { items: structuredClone(items), copied: [], rules: [], removed: [], corrected: [], said: [], ruleError: "" };
   const refuse = (error) => { throw new Error(`Error invoking remote method 'x': Error: ${error}`); };
   window.localFlow = {
     getTranscriptionHistory: async () => structuredClone(state.items),
@@ -54,6 +54,7 @@ async function open(t, items = ITEMS) {
     },
     onCorrected: (item) => state.corrected.push(item.correctedText),
     onRemoved: (left) => state.removed.push(left.length),
+    onAnnounce: (text) => state.said.push(text),
   });
   await controller.load();
   const rows = () => list.querySelectorAll(".history-row");
@@ -98,6 +99,20 @@ test("a busca ignora acento, acha no texto original e diz quantos sobraram", asy
   assert.match(list.textContent, /Nenhuma transcrição com esse texto/);
   // O botão apaga tudo, não só o que a busca mostra.
   assert.equal(clearButton.disabled, false);
+});
+
+test("quem ouve a tela sabe quantos a busca achou e de qual ditado é cada botão", async (t) => {
+  const { look, state, rows } = await open(t);
+  for (const text of ["a", "reuniao", "nada disso", ""]) {
+    await look(text);
+    t.mock.timers.tick(1_000);
+  }
+  assert.deepEqual(state.said, [
+    "3 transcrições encontradas", "1 transcrição encontrada", "Nenhuma transcrição com esse texto",
+  ]);
+  assert.deepEqual(rows()[0].querySelector(".history-actions").children.map((node) => node.getAttribute("aria-label")), [
+    "Ver as versões do ditado de 14:59", "Copiar o ditado de 14:59", "Editar o ditado de 14:59", "Excluir o ditado de 14:59",
+  ]);
 });
 
 test("sem ditados, a tela diz como fazer o primeiro", async (t) => {

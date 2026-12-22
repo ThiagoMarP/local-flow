@@ -91,7 +91,12 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
       return { ollama: api.ollama };
     },
   };
-  const controller = createSettingsController({ ...elements, onSettingsSaved: (value) => saved.push(value) });
+  const said = [];
+  const controller = createSettingsController({
+    ...elements,
+    onSettingsSaved: (value) => saved.push(value),
+    onAnnounce: (text) => said.push(text),
+  });
   if (profiles) controller.applyProfileAvailability(profiles);
   await controller.initialize({ ...stored }, revision);
   const change = (node, value) => {
@@ -107,7 +112,7 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
     await settle();
   };
   return {
-    ...dom, ...elements, api, change, controller, flush, patches, saved, stored, type,
+    ...dom, ...elements, api, change, controller, flush, patches, said, saved, stored, type,
     plug: async (list) => {
       connected = list;
       mediaDevices.dispatchEvent(new dom.Event("devicechange"));
@@ -282,6 +287,21 @@ test("salvar que falha mantém o que foi digitado, e a próxima mudança tenta d
   await flush();
   assert.equal(settingsSaveStatus.dataset.state, "saved");
   assert.deepEqual(stored.vocabulary, ["Vercel", "Stripe"]);
+});
+
+test("quem ouve a tela sabe do erro na hora e de um Salvo só no fim", async (t) => {
+  const { api, vocabularyInput, type, flush, said } = await setup(t);
+  for (const text of ["V", "Ver", "Vercel"]) {
+    type(vocabularyInput, text);
+    await flush();
+  }
+  assert.deepEqual(said, []);
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(said, ["Salvo"]);
+  api.fail = () => "disco cheio";
+  type(vocabularyInput, "Vercel, Stripe");
+  await flush();
+  assert.deepEqual(said, ["Salvo", "Não foi salvo. disco cheio"]);
 });
 
 test("o status só diz Salvo quando a fila acaba", async (t) => {

@@ -1,18 +1,25 @@
 import { fold } from "./format.js";
 
 const TYPING_PAUSE_MS = 120;
+// A screen reader is still saying the letters: the result waits for its turn.
+const NEWS_PAUSE_MS = 600;
 
 // A search box over a list: waits for a pause in the typing, ignores capitals
-// and accents and marks what it found without touching the text.
-export function createListSearch(input, onChange) {
+// and accents and marks what it found without touching the text. `onFound` is
+// the moment to say out loud how many are left.
+export function createListSearch(input, onChange, onFound) {
   const name = `search-${input.id}`;
   let timer;
+  let newsTimer;
+  const query = () => fold(input.value).trim();
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
+    window.clearTimeout(newsTimer);
     timer = window.setTimeout(onChange, TYPING_PAUSE_MS);
+    newsTimer = window.setTimeout(() => {
+      if (query()) onFound?.();
+    }, NEWS_PAUSE_MS);
   });
-
-  const query = () => fold(input.value).trim();
 
   return {
     get active() {

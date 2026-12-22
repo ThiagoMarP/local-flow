@@ -9,6 +9,7 @@ import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
 import { formatOffset, transcriptTurns } from "./meeting-transcript.js";
 
+const NOTHING_FOUND = "Nenhuma reunião com esse texto";
 const BADGES = {
   recording: "Gravando",
   processing: "Processando",
@@ -112,12 +113,21 @@ function renderTurns(turns) {
   return list;
 }
 
-export function createMeetingsController({ listEl, countEl, searchEl }) {
+export function createMeetingsController({
+  listEl,
+  countEl,
+  searchEl,
+  // Short sentences for a screen reader.
+  onAnnounce,
+}) {
   const cards = new Map();
   const progress = new Map();
   let all = [];
   let generation = 0;
-  const search = createListSearch(searchEl, render);
+  const search = createListSearch(searchEl, render, () => {
+    const found = visibleCards().length;
+    onAnnounce?.(found ? plural(found, "reunião encontrada", "reuniões encontradas") : NOTHING_FOUND);
+  });
 
   const canSummarize = (meeting) =>
     meeting.hasTranscript && ["done", "partial"].includes(meeting.state);
@@ -130,6 +140,8 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
     const toggle = button({ iconName: "chevron", className: "meeting-toggle" });
     toggle.setAttribute("aria-controls", id);
     const title = element("span", "meeting-title");
+    title.id = `${id}-title`;
+    node.setAttribute("aria-labelledby", title.id);
     const meta = element("span", "meeting-meta");
     const heading = element("span", "meeting-heading");
     heading.append(title, meta);
@@ -137,6 +149,10 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
     const badge = element("span", "badge");
     const remove = button({ iconName: "trash", title: "Excluir reunião", className: "icon-button danger" });
     remove.append(element("span", "button-label"));
+    if (meeting.at) {
+      const day = new Date(meeting.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+      remove.setAttribute("aria-label", `Excluir reunião de ${day} às ${timeLabel(meeting.at)}`);
+    }
     const head = element("div", "meeting-head");
     head.append(toggle, badge, remove);
 
@@ -343,7 +359,7 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
           return cards.get(meeting.id).node;
         })
       : [all.length
-          ? emptyNote("Nenhuma reunião com esse texto")
+          ? emptyNote(NOTHING_FOUND)
           : emptyNote("Nenhuma reunião gravada ainda",
               "Grave uma para ter o que cada lado falou, com horário, e um resumo. Nada sai deste computador.")]);
     search.mark(visibleCards().flatMap(({ node }) =>
