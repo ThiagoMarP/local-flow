@@ -211,6 +211,13 @@ clica continua liso. O visual fica perto da logo sem atrapalhar a leitura.
 As linhas claras do fundo só existem no Início e param antes do texto, da
 barra lateral e dos cartões.
 
+![Painel antes e depois](docs/images/panel-before-after.webp)
+
+As cores são as da logo, azul e roxo. O verde fica reservado para o que está
+funcionando ou deu certo: atalho ativo, processamento local, configuração
+salva, modelo em uso, texto entregue ou copiado. Enquanto o aplicativo não
+sabe, o sinal fica cinza. Seleção e gráficos não usam verde.
+
 O fundo é canvas 2D, sem WebGL, porque o Parakeet usa a mesma GPU. São no
 máximo 24 quadros por segundo e nenhum com a janela escondida ou com os
 efeitos de animação do Windows desligados. A gravação exige que a janela

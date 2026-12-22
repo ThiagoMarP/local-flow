@@ -5,6 +5,8 @@ aplicativo e insira o texto sem sair do contexto. Sem nuvem e sem contas: o
 áudio é processado no seu computador. No ditado, ele é descartado após a
 transcrição; nas reuniões, a gravação fica no histórico local até você a excluir.
 
+![Painel do Local Flow durante um ditado](docs/images/panel.png)
+
 ## Recursos
 
 - Captura por atalho global, com inserção automática no aplicativo ativo.
