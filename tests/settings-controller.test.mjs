@@ -199,6 +199,20 @@ test("Verificar de novo só aparece offline e refaz a consulta", async (t) => {
   assert.equal(retry.hidden, true);
 });
 
+test("com o Ollama fechado, só reclama se o tratamento escolhido usa a IA", async (t) => {
+  const { retry, revisionModeSelect, ollamaStatus, change } = await setup(t, {
+    settings: { revisionMode: "literal" },
+    revision: OFFLINE,
+  });
+  assert.equal(retry.hidden, true);
+  assert.match(ollamaStatus.textContent, /Este tratamento não usa a IA/);
+  change(revisionModeSelect, "clean");
+  assert.equal(retry.hidden, false);
+  assert.match(ollamaStatus.textContent, /O Ollama não respondeu/);
+  change(revisionModeSelect, "fast");
+  assert.equal(retry.hidden, true);
+});
+
 test("refreshOllama mantém a escolha ainda não salva e marca o que falta baixar", async (t) => {
   const { controller, api, revisionModelSelect } = await setup(t);
   revisionModelSelect.value = "llama3:latest";

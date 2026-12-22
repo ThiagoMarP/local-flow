@@ -301,20 +301,18 @@ export function createSettingsController({
 
   function syncRevisionControls() {
     const enabled = revisionEnabledInput.checked;
-    const quick = revisionModeSelect.value === "fast";
-    const offline = enabled && !quick && !revisionAvailable;
+    // These never call the model: it does not matter whether Ollama is open.
+    const withoutModel = ["literal", "fast"].includes(revisionModeSelect.value);
+    const offline = enabled && !withoutModel && !revisionAvailable;
     revisionModeHint.textContent = MODE_HINTS[revisionModeSelect.value] || "";
     revisionModeSelect.disabled = !enabled;
-    revisionModelSelect.disabled =
-      !enabled ||
-      !revisionAvailable ||
-      ["literal", "fast"].includes(revisionModeSelect.value);
+    revisionModelSelect.disabled = !enabled || withoutModel || !revisionAvailable;
     revisionEnabledInput.closest(".settings-group")?.classList.toggle("is-off", !enabled);
     ollamaStatus.classList.toggle("error", offline);
     const text = !enabled
       ? "Desligada · o texto é colado como foi transcrito"
-      : quick
-        ? "Limpeza rápida · sem chamada ao modelo"
+      : withoutModel
+        ? "Este tratamento não usa a IA"
         : revisionAvailable
           ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
           : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
