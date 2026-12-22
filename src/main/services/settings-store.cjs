@@ -23,7 +23,7 @@ const ALLOWED_PROFILES = new Set(["fast", "standard", "accurate", "parakeet"]);
 // need to interleave the two speakers, so it is valid here too.
 const ALLOWED_MEETING_PROFILES = new Set(["fast", "standard", "accurate", "parakeet"]);
 const ALLOWED_MEETING_CAPTURE_MODES = new Map([
-  ["both", "Meu microfone + áudio do sistema"],
+  ["both", "Microfone e áudio do sistema"],
   ["mic", "Só o meu microfone"],
   ["system", "Só o áudio do sistema"],
 ]);

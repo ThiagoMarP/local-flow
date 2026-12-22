@@ -5,6 +5,16 @@ import { createRuleTable } from "./rule-table.js";
 
 const NOT_INSTALLED = "não baixado";
 
+// Under "Tratamento do texto": what the chosen mode does with the speech.
+const MODE_HINTS = {
+  literal: "Cola a transcrição como ela saiu, só com as suas substituições.",
+  fast: "Arruma autocorreções, listas e repetições na hora, sem IA.",
+  light: "Mudanças mínimas: pontuação e hesitações. Chama a IA só quando precisa.",
+  clean: "A IA corrige a pontuação e tira hesitações e repetições.",
+  smart: "A IA reorganiza a fala para o texto ficar claro e fluido.",
+  prompt: "A IA transforma a fala em um pedido curto e direto para outra IA.",
+};
+
 function deepFreeze(value) {
   if (value && typeof value === "object") {
     Object.values(value).forEach(deepFreeze);
@@ -38,6 +48,7 @@ export function createSettingsController({
   maxDurationSelect,
   revisionEnabledInput,
   revisionModeSelect,
+  revisionModeHint,
   revisionModelSelect,
   writingProfileSelect,
   replacementRulesTable,
@@ -49,8 +60,6 @@ export function createSettingsController({
   soundCuesInput,
   launchAtLoginInput,
   startMinimizedInput,
-  shortcutKey,
-  shortcutStatus,
   settingsSaveStatus,
   ollamaStatus,
   // Called with the public settings after each successful save.
@@ -294,6 +303,7 @@ export function createSettingsController({
     const enabled = revisionEnabledInput.checked;
     const quick = revisionModeSelect.value === "fast";
     const offline = enabled && !quick && !revisionAvailable;
+    revisionModeHint.textContent = MODE_HINTS[revisionModeSelect.value] || "";
     revisionModeSelect.disabled = !enabled;
     revisionModelSelect.disabled =
       !enabled ||

@@ -74,6 +74,12 @@ contextBridge.exposeInMainWorld("localFlow", {
     ipcRenderer.on("settings:revision-mode", handler);
     return () => ipcRenderer.removeListener("settings:revision-mode", handler);
   },
+  // { visible }: false while the panel is hidden or minimized.
+  onWindowState: (listener) => {
+    const handler = (_event, state) => listener(state);
+    ipcRenderer.on("window:state", handler);
+    return () => ipcRenderer.removeListener("window:state", handler);
+  },
   onNavigate: (listener) => {
     const handler = (_event, page) => listener(page);
     ipcRenderer.on("app:navigate", handler);

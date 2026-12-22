@@ -8,9 +8,7 @@ export function describeDelivery(result) {
     return {
       state: "success",
       message: "Colagem enviada; confira o campo.",
-      note: result.clipboardRestored
-        ? "Se faltar, clique em Copiar e use Ctrl+V."
-        : "Texto também copiado; use Ctrl+V se faltar.",
+      note: result.clipboardRestored ? "Não apareceu? Use Copiar." : "Não apareceu? Use Ctrl+V.",
       manualPaste: false,
     };
   }
@@ -18,7 +16,7 @@ export function describeDelivery(result) {
     return {
       state: "error",
       message: "Não consegui copiar: outro programa está usando a área de transferência. O texto está salvo; tente Copiar daqui a pouco.",
-      note: "Ainda não foi copiado.",
+      note: "Ainda não copiada.",
       manualPaste: false,
       capsule: { message: "Área de cópia ocupada" },
     };
@@ -42,7 +40,7 @@ export function describeDelivery(result) {
   return {
     state: "success",
     message: "Não consegui colar; use Ctrl+V.",
-    note: "Texto copiado; use Ctrl+V para inserir.",
+    note: "Use Ctrl+V para inserir.",
     manualPaste: true,
   };
 }

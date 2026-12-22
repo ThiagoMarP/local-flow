@@ -1,3 +1,5 @@
+import { icon } from "./dom.js";
+
 const TYPEAHEAD_RESET_MS = 500;
 const MENU_MAX_HEIGHT = 280;
 const MENU_GAP = 6;
@@ -229,8 +231,7 @@ export function createSelectPickers(selects) {
         }
         const check = document.createElement("span");
         check.className = "select-check";
-        check.setAttribute("aria-hidden", "true");
-        check.textContent = "✓";
+        check.append(icon("check"));
         node.append(check);
         node.addEventListener("click", () => choose(index));
         node.addEventListener("pointermove", () => {

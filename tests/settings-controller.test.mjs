@@ -60,7 +60,10 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
     "vocabularyInput", "revisionEnabledInput", "ruleTestInput", "autoPasteInput", "restoreClipboardInput",
     "soundCuesInput", "launchAtLoginInput", "startMinimizedInput",
   ]) elements[name] = make("input", name);
-  for (const name of ["replacementRulesTable", "snippetRulesTable", "ruleTestOutput", "settingsSaveStatus", "ollamaStatus"]) {
+  for (const name of [
+    "replacementRulesTable", "snippetRulesTable", "ruleTestOutput", "settingsSaveStatus", "ollamaStatus",
+    "revisionModeHint",
+  ]) {
     elements[name] = make("div", name);
   }
   elements.ollamaStatus.append(document.createElement("span"), document.createElement("span"));
@@ -292,4 +295,16 @@ test("regra criada pelo Histórico não apaga linhas pela metade e volta atrás 
   api.fail = () => "disco cheio";
   await assert.rejects(controller.addReplacementRule("tb", "também"), /Não foi possível salvar a regra/);
   assert.equal(replacementRulesTable.querySelectorAll(".rule-row").length, 2);
+});
+
+test("cada modo de revisão explica o que faz", async (t) => {
+  const { revisionModeSelect, revisionModeHint, change, flush } = await setup(t);
+  const seen = new Set();
+  for (const mode of ["clean", "literal", "fast"]) {
+    change(revisionModeSelect, mode);
+    await flush();
+    assert.ok(revisionModeHint.textContent.length > 20, mode);
+    seen.add(revisionModeHint.textContent);
+  }
+  assert.equal(seen.size, 3);
 });

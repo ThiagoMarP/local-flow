@@ -1,6 +1,7 @@
 // Editable table of source → target rules (Substituições and Snippets),
 // replacing the old "origem => destino" textarea syntax. The saved shape is
 // unchanged: [{ from, to }] and [{ trigger, expansion }].
+import { element, icon } from "./dom.js";
 
 export function rowsToRules(rows, { sourceKey, targetKey }) {
   return rows
@@ -65,7 +66,7 @@ export function createRuleTable({
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "button secondary tiny rule-add";
-  addButton.textContent = `+ ${addLabel}`;
+  addButton.append(icon("plus"), element("span", "", addLabel));
   // Always on the page, so a screen reader announces what appears in it.
   const undoArea = document.createElement("div");
   undoArea.className = "rule-undo";
@@ -175,10 +176,8 @@ export function createRuleTable({
     source.setAttribute("aria-label", sourceLabel);
     source.value = rule[sourceKey] ?? "";
 
-    const arrow = document.createElement("span");
-    arrow.className = "rule-arrow";
-    arrow.setAttribute("aria-hidden", "true");
-    arrow.textContent = "→";
+    const arrow = element("span", "rule-arrow");
+    arrow.append(icon("arrow"));
 
     const target = document.createElement(multilineTarget ? "textarea" : "input");
     if (!multilineTarget) target.type = "text";
@@ -191,8 +190,8 @@ export function createRuleTable({
 
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "rule-remove";
-    remove.textContent = "×";
+    remove.className = "icon-button danger rule-remove";
+    remove.append(icon("close"));
     remove.addEventListener("click", () => removeRow(row));
 
     const issue = document.createElement("p");

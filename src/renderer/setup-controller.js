@@ -15,8 +15,11 @@ function percentOf(ratio) {
 
 // Whisper and Parakeet run on separate engines shipped with the app. Without
 // its engine a model cannot run, however many times it is downloaded.
-export function engineMessage({ whisperReady, parakeetReady }) {
-  if (whisperReady && parakeetReady) return "Tudo pronto para transcrever";
+// `installed` is how many models were downloaded.
+export function engineMessage({ whisperReady, parakeetReady, installed }) {
+  if (whisperReady && parakeetReady) {
+    return installed === 0 ? "Falta só baixar um modelo para começar" : "Tudo pronto para transcrever";
+  }
   if (whisperReady) {
     return "Falta a parte do aplicativo que roda o Parakeet. Os outros modelos funcionam. Para usar o Parakeet, reinstale o Local Flow.";
   }
@@ -172,8 +175,12 @@ export function createSetupController({
         : `≈ ${formatBytes(model.approxBytes)}${engineReady ? " · não baixado" : ""}`;
     }
     const error = downloadErrors.get(model.profile);
+    // With no engine at all, the notice above the list says it once for all.
+    const someEngine = engines.whisperReady || engines.parakeetReady;
     if (error) showNote(entry, "error", error);
-    else if (!engineReady) showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    else if (!engineReady && someEngine) {
+      showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    }
     else showNote(entry, "info", "");
     entry.button.textContent = actions.main.label;
     entry.button.dataset.role = actions.main.role;
@@ -214,8 +221,6 @@ export function createSetupController({
     const whisperReady = Boolean(status.whisperAvailable);
     const parakeetReady = Boolean(status.parakeetAvailable);
     engines = { whisperReady, parakeetReady };
-    whisperEngineStatus.classList.toggle("error", !whisperReady || !parakeetReady);
-    engineLabel.textContent = engineMessage(engines);
     modelsDirPath.textContent = `Pasta dos modelos: ${status.modelsDir}`;
     modelsDirPath.title = status.modelsDir;
 
@@ -227,6 +232,9 @@ export function createSetupController({
     }
     summaryStatus.textContent = `${available} de ${models.length} instalados`;
     summaryStatus.classList.toggle("saving", available === 0);
+    whisperEngineStatus.classList.toggle("error", !whisperReady || !parakeetReady);
+    whisperEngineStatus.classList.toggle("is-first-run", !available);
+    engineLabel.textContent = engineMessage({ ...engines, installed: available });
 
     if (!autoDecided) {
       autoDecided = true;

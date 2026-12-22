@@ -105,7 +105,7 @@ async function setup(status = {}) {
     meta: modelList.children[index].querySelector(".model-meta"),
     note: modelList.children[index].querySelector(".field-note"),
   });
-  return { ...dom, controller, models, request, said, row, progress: (value) => onProgress(value) };
+  return { ...dom, controller, engine, modelList, models, request, said, row, progress: (value) => onProgress(value) };
 }
 
 test("o download é uma barra de progresso com valor", async () => {
@@ -162,4 +162,25 @@ test("usar um modelo não perde o foco quando o botão some", async () => {
   controller.setActiveProfile("fast");
   assert.equal(row(0).use.hidden, true);
   assert.equal(document.activeElement, row(0).main);
+});
+
+test("na primeira vez o aviso do mecanismo vira o convite para baixar", async () => {
+  assert.equal(engineMessage({ whisperReady: true, parakeetReady: true, installed: 0 }),
+    "Falta só baixar um modelo para começar");
+  assert.equal(engineMessage({ whisperReady: true, parakeetReady: true, installed: 1 }),
+    "Tudo pronto para transcrever");
+  const { engine, models, controller } = await setup();
+  assert.equal(engine.classList.contains("is-first-run"), true);
+  assert.equal(engine.classList.contains("error"), false);
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(engine.classList.contains("is-first-run"), false);
+});
+
+test("sem mecanismo nenhum, o aviso de cima fala por todas as linhas", async () => {
+  const { engine, modelList } = await setup({ whisperAvailable: false, parakeetAvailable: false });
+  assert.equal(engine.classList.contains("error"), true);
+  assert.match(engine.textContent, /Reinstale o Local Flow/);
+  assert.equal(modelList.querySelectorAll(".field-note").every((note) => note.hidden), true);
+  assert.equal(modelList.querySelectorAll(".model-button").every((button) => button.disabled), true);
 });
