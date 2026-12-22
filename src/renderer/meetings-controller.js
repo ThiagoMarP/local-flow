@@ -24,8 +24,9 @@ function formatLength(seconds) {
   return minutes ? `${minutes} min` : `${total} s`;
 }
 
-// Summaries made before they had a title of their own all open like this.
-const GENERIC_TITLE = /^(ata|resumo)( d[ae] reunião)?$/i;
+// Summaries made before they had a title of their own all open like this, and a
+// small model can hand back the example of the prompt.
+const GENERIC_TITLE = /^(ata|resumo)( d[ae] reunião)?$|^assunto principal desta reunião/i;
 
 // The summary opens with "# title". Without one, the meeting goes by its date.
 export function meetingTitle(meeting) {
@@ -186,6 +187,7 @@ export function createMeetingsController({
     let running = null;
     let actionError = "";
     let transcriptLoaded = false;
+    let transcriptRequest = 0;
 
     function setOpen(next) {
       open = next;
@@ -218,10 +220,13 @@ export function createMeetingsController({
     async function loadTranscript() {
       if (!transcript.open || transcriptLoaded) return;
       transcriptLoaded = true;
+      const request = ++transcriptRequest;
       let full;
       try {
         full = await window.localFlow.getMeeting(current.id);
+        if (request !== transcriptRequest) return;
       } catch (error) {
+        if (request !== transcriptRequest) return;
         // Left unloaded, so opening it again tries once more.
         transcriptLoaded = false;
         syncChildren(transcript, [transcriptTitle.node, element("p", "field-note", ipcErrorMessage(error))]);

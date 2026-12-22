@@ -132,6 +132,43 @@ test("transcrição que não abriu pode ser aberta de novo", async (t) => {
   assert.equal(transcript.querySelectorAll(".meeting-turn").length, 2);
 });
 
+test("transcrição refeita troca o texto que está aberto, mesmo se a antiga chegar por último", async (t) => {
+  const { cards, controller, state, Event } = await open(t);
+  const transcript = cards()[0].querySelector(".meeting-transcript");
+  const answers = [];
+  window.localFlow.getMeeting = () => {
+    const answer = deferred();
+    answers.push(answer);
+    return answer.promise;
+  };
+  const said = (text) => ({ ...DONE, transcript: text, transcriptTurns: [{ speaker: "mic", text, from: 0 }] });
+  const shown = () => transcript.querySelectorAll(".meeting-turn-text").map((node) => node.textContent);
+  transcript.open = true;
+  transcript.dispatchEvent(new Event("toggle"));
+  state.meetings[0].turns = 1;
+  await controller.refresh();
+  assert.equal(answers.length, 2);
+  answers[1].resolve(said("Texto novo"));
+  await settle();
+  assert.deepEqual(shown(), ["Texto novo"]);
+  answers[0].resolve(said("Texto velho"));
+  await settle();
+  assert.deepEqual(shown(), ["Texto novo"]);
+});
+
+test("uma lista pedida antes não apaga a mais nova", async (t) => {
+  const { cards, controller } = await open(t);
+  const slow = deferred();
+  const read = window.localFlow.getMeetings;
+  window.localFlow.getMeetings = () => slow.promise;
+  const older = controller.refresh();
+  window.localFlow.getMeetings = read;
+  await controller.refresh();
+  slow.resolve([]);
+  await older;
+  assert.equal(cards().length, 2);
+});
+
 test("reunião que falhou diz o motivo e pode ser transcrita de novo", async (t) => {
   const { cards, click, controller, document } = await open(t);
   const card = cards()[1];
@@ -181,6 +218,17 @@ test("resumo que não sai mostra o erro no próprio cartão e mantém o que havi
   assert.equal(card.querySelector(".meeting-problem p").textContent, "O Ollama está fechado.");
   assert.equal(card.querySelector(".meeting-title").textContent, "Orçamento do site");
   assert.equal(summarize.getAttribute("aria-disabled"), "false");
+});
+
+test("resumo refeito toma o lugar do anterior no cartão aberto", async (t) => {
+  const { cards, click } = await open(t);
+  const [card] = cards();
+  await click(card.querySelector(".meeting-toggle"));
+  window.localFlow.regenerateMeetingSummary = async () => ({ ...DONE, summary: "# Site novo\n\nO prazo mudou." });
+  await click(card.querySelectorAll(".meeting-tools button")[1]);
+  assert.equal(card.querySelector(".meeting-title").textContent, "Site novo");
+  assert.equal(card.querySelector(".meeting-summary").textContent, "O prazo mudou.");
+  assert.equal(card.classList.contains("is-open"), true);
 });
 
 test("gravando ou processando, a reunião não pode ser excluída", async (t) => {
@@ -240,7 +288,8 @@ test("cada cartão tem o nome da reunião, e o botão de excluir diz qual é", a
 test("o título vem do resumo, e o genérico dá lugar à data", () => {
   assert.equal(meetingTitle({ summary: "# **Plano de lançamento**.", at: NOW }), "Plano de lançamento");
   assert.equal(meetingTitle({ summary: "# [Contratação]", at: NOW }), "Contratação");
-  for (const summary of ["# Ata da reunião", "# Resumo", "Sem título", ""]) {
+  // O último é o exemplo do pedido, que um modelo pequeno às vezes devolve.
+  for (const summary of ["# Ata da reunião", "# Resumo", "Sem título", "", "# [assunto principal desta reunião, em até 6 palavras]"]) {
     assert.equal(meetingTitle({ summary, at: NOW }), "Reunião de 22/12", summary);
   }
   assert.equal(meetingTitle({ summary: "" }), "Reunião sem data");
