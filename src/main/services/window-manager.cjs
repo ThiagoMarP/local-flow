@@ -118,9 +118,10 @@ class WindowManager {
 
   secureWindow(window) {
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.on("will-navigate", (event, url) => {
-      if (!url.startsWith("file://")) event.preventDefault();
-    });
+    // Every page is opened by loadFile(), which does not go through here. Any
+    // other navigation, a file dropped on the window included, would hand the
+    // preload API to whatever got loaded.
+    window.webContents.on("will-navigate", (event) => event.preventDefault());
   }
 
   monitorWindow(window, kind) {
@@ -485,7 +486,13 @@ class WindowManager {
   }
 
   applyUiState(payload, options = {}) {
-    this.currentUiState = normalizeUiState(payload);
+    const previousState = this.currentUiState.state;
+    // A payload without a profile keeps the active one; the normalizer alone
+    // would turn it into the default and the tray would name the wrong model.
+    this.currentUiState = normalizeUiState({
+      ...payload,
+      profile: payload?.profile || this.activeProfile,
+    });
     this.updateCursorTracking();
     // setProfile rebuilds the tray, which also picks up the dictation state.
     this.setProfile(this.currentUiState.profile);
@@ -510,13 +517,19 @@ class WindowManager {
     // the transparent margin never swallows a click meant for the app below.
     this.capsuleHoverable = isHoverableCapsuleState(this.currentUiState);
     this.capsuleAutoHide = options.autoHide !== false;
-    if (this.capsuleHoverable) {
-      this.capsuleWindow.setIgnoreMouseEvents(true, { forward: true });
-    } else {
-      this.capsuleWindow.setIgnoreMouseEvents(true);
-    }
     this.positionCapsule();
-    this.capsuleWindow.showInactive();
+    // While recording this runs on every microphone level, about 12 times a
+    // second. Only a new state (or a capsule Windows hid) touches the window.
+    const isLevelUpdate = this.currentUiState.state === previousState &&
+      !this.capsuleHoverable && this.capsuleWindow.isVisible?.() !== false;
+    if (!isLevelUpdate) {
+      if (this.capsuleHoverable) {
+        this.capsuleWindow.setIgnoreMouseEvents(true, { forward: true });
+      } else {
+        this.capsuleWindow.setIgnoreMouseEvents(true);
+      }
+      this.capsuleWindow.showInactive();
+    }
 
     const hideAfterMs = capsuleHideDelay(this.currentUiState);
     if (this.capsuleAutoHide && hideAfterMs) {

@@ -50,11 +50,14 @@ contextBridge.exposeInMainWorld("localFlow", {
     ipcRenderer.invoke("history:saveCorrection", id, text),
   removeTranscription: (id) => ipcRenderer.invoke("history:remove", id),
   clearTranscriptionHistory: () => ipcRenderer.invoke("history:clear"),
+  getUsageSummary: () => ipcRenderer.invoke("usage:summary"),
   getMeetings: () => ipcRenderer.invoke("meetings:list"),
   getMeeting: (id) => ipcRenderer.invoke("meetings:get", id),
   removeMeeting: (id) => ipcRenderer.invoke("meetings:remove", id),
   regenerateMeetingSummary: (id) =>
     ipcRenderer.invoke("meetings:regenerate-summary", id),
+  retryMeetingTranscription: (id) =>
+    ipcRenderer.invoke("meetings:retry-transcription", id),
   reportSelfTest: (result) => ipcRenderer.invoke("selftest:report", result),
   updateUiState: (state) => ipcRenderer.send("ui:update-state", state),
   getUiState: () => ipcRenderer.invoke("ui:get-state"),
@@ -86,6 +89,11 @@ contextBridge.exposeInMainWorld("localFlow", {
     ipcRenderer.on("dictation:command", handler);
     return () => ipcRenderer.removeListener("dictation:command", handler);
   },
+  onHotkeyStatus: (listener) => {
+    const handler = (_event, status) => listener(status);
+    ipcRenderer.on("hotkey:status", handler);
+    return () => ipcRenderer.removeListener("hotkey:status", handler);
+  },
   reportDictationEvent: (event) =>
     ipcRenderer.send("dictation:event", event),
   onMeetingCommand: (listener) => {
@@ -106,11 +114,15 @@ contextBridge.exposeInMainWorld("localFlow", {
     ipcRenderer.on("meeting:status", handler);
     return () => ipcRenderer.removeListener("meeting:status", handler);
   },
+  onMeetingProgress: (listener) => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on("meeting:progress", handler);
+    return () => ipcRenderer.removeListener("meeting:progress", handler);
+  },
   reportMeetingEvent: (event) => ipcRenderer.send("meeting:event", event),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   updateSettings: (patch) =>
     ipcRenderer.invoke("settings:update", patch),
-  resetSettings: () => ipcRenderer.invoke("settings:reset"),
   previewPersonalization: (payload) =>
     ipcRenderer.invoke("personalization:preview", payload),
   showDashboard: () => ipcRenderer.invoke("app:show-dashboard"),

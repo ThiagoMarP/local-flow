@@ -158,7 +158,7 @@ test("cápsula acompanha o monitor do cursor sem mover ou ativar a janela a cada
     manager.positionCapsule();
     manager.applyUiState({ state: "recording", source: "dictation", level: 0.5 });
     assert.equal(positions.length, count);
-    assert.equal(shows, showCount + 1); // só o update de UI; polling não mostra novamente
+    assert.equal(shows, showCount); // nem o nível do microfone nem o polling mostram de novo
     assert.equal(focusCalls, 0);
 
     cursor = { x: 200, y: 100 };
@@ -236,6 +236,51 @@ test("recriação da cápsula reposiciona a nova janela mesmo com bounds iguais"
   manager.beginQuit();
 });
 
+// O nível do microfone chega cerca de 12 vezes por segundo: só um estado novo,
+// ou uma cápsula que o Windows escondeu, mexe na janela.
+test("nível do microfone não mexe na janela da cápsula a cada amostra", () => {
+  const { manager, mouse, shows, capsule } = fakeCapsuleManager();
+  manager.applyUiState({ state: "recording", level: 0.1 });
+  const after = { mouse: mouse.length, shows: shows() };
+  for (let step = 0; step < 12; step += 1) {
+    manager.applyUiState({ state: "recording", level: step / 12 });
+  }
+  assert.deepEqual({ mouse: mouse.length, shows: shows() }, after);
+
+  capsule.isVisible = () => false;
+  manager.applyUiState({ state: "recording", level: 0.5 });
+  assert.equal(shows(), after.shows + 1);
+  manager.beginQuit();
+});
+
+// Um estado sem perfil (a reunião publica assim) virava "Medium" na bandeja.
+test("estado sem perfil mantém o modelo em uso", () => {
+  const { manager } = fakeCapsuleManager();
+  manager.setProfile("parakeet");
+  manager.applyUiState({ state: "meeting", level: 0.3 });
+  assert.equal(manager.activeProfile, "parakeet");
+  assert.equal(manager.currentUiState.profile, "parakeet");
+  manager.beginQuit();
+});
+
+// Um arquivo solto na janela navegaria para ele com a ponte do preload junto.
+test("as janelas recusam qualquer navegação", () => {
+  const { manager } = fakeCapsuleManager();
+  const handlers = {};
+  manager.secureWindow({
+    webContents: {
+      setWindowOpenHandler: () => {},
+      on: (name, handler) => { handlers[name] = handler; },
+    },
+  });
+  for (const url of ["https://example.com", "file:///C:/Users/x/pagina.html"]) {
+    let prevented = false;
+    handlers["will-navigate"]({ preventDefault() { prevented = true; } }, url);
+    assert.equal(prevented, true, url);
+  }
+  manager.beginQuit();
+});
+
 function fakeCapsuleManager() {
   const display = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
   const screen = {
@@ -244,17 +289,18 @@ function fakeCapsuleManager() {
   };
   const mouse = [];
   const sent = [];
+  let shows = 0;
   const capsule = {
     isDestroyed: () => false,
     setBounds: () => {},
     setIgnoreMouseEvents: (ignore, options) =>
       mouse.push(options?.forward ? "forward" : ignore ? "ignore" : "accept"),
-    showInactive: () => {},
+    showInactive: () => { shows += 1; },
     webContents: { send: (_channel, state) => sent.push(state.state) },
   };
   const manager = new WindowManager({ displayScreen: screen });
   manager.capsuleWindow = capsule;
-  return { manager, mouse, sent };
+  return { manager, mouse, sent, capsule, shows: () => shows };
 }
 
 // Colou de fato: o pulso curto basta e a cápsula nunca intercepta cliques.

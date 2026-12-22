@@ -145,3 +145,60 @@ Esse áudio fica só na memória. O indicador de microfone do Windows pode
 piscar nesses casos; é o preço de não cortar o começo da fala. O
 `AudioContext` e o worklet de captura passam a durar a sessão inteira,
 suspensos entre ditados.
+
+## 2026-12-22: Arquivo de dados ilegível nunca é sobrescrito
+
+Uma trava momentânea de antivírus na abertura fazia o aplicativo começar
+com as configurações padrão e gravá-las por cima das do usuário; o mesmo
+podia apagar o histórico. Agora toda gravação passa por um arquivo
+temporário e uma troca atômica, com nova tentativa quando o Windows diz
+que o arquivo está em uso. O que não puder ser lido fica como está, o que
+estiver danificado vira uma cópia `.invalid-*`, e o painel avisa.
+
+## 2026-12-22: Modelos com revisão, tamanho e hash fixos
+
+Retomar um download só é seguro quando o resultado pode ser conferido.
+Os modelos Whisper passam a apontar para uma revisão do repositório, como
+o Parakeet já fazia. O `.part` fica no disco quando a conexão cai (por até
+7 dias) e sai quando o usuário cancela, o disco enche ou o arquivo final
+não confere.
+
+## 2026-12-22: Contagem de uso separada do histórico
+
+O histórico guarda os últimos 200 ditados e pode ser limpo, então somá-lo
+dava números errados. O uso por dia fica em `usage-stats.json`, só com
+quantidade de ditados, palavras e segundos. Limpar o histórico não zera a
+contagem, porque ali não há texto.
+
+## 2026-12-22: Tela bloqueada conclui o ditado sem colar
+
+Bloquear a tela ou suspender o computador depois de falar descartava a
+fala inteira. Se a gravação já terminou, o ditado agora vai até o fim e
+fica no histórico e na área de transferência, sem ser colado. Durante a
+gravação continua valendo o descarte: ninguém está mais na frente do
+microfone.
+
+## 2026-12-22: Só cola o que foi relido na área de transferência
+
+Outro programa pode segurar a área de transferência, e então o Ctrl+V
+colava o conteúdo antigo. O texto é relido antes da colagem; se não estiver
+lá, o painel e a cápsula dizem que não foi copiado. O auxiliar do Windows
+que para de responder é trocado na hora, sem exigir reiniciar o aplicativo.
+
+## 2026-12-22: O vocabulário corrige a grafia em qualquer motor
+
+O vocabulário era enviado só ao Whisper, como dica, e não fazia nada com o
+Parakeet, que é o modelo do dia a dia. Agora ele também corrige a grafia
+no texto final, depois das regras do usuário e antes da revisão. Na dúvida
+não mexe: termo igual ou parecido com palavra comum do português é
+ignorado, e aproximação só vale para termos de 8 letras ou mais com um
+único erro.
+
+## 2026-12-22: Reunião longa resumida em partes
+
+A partir de uns 90 minutos a transcrição passava do contexto do modelo e o
+resumo cobria só metade da conversa. Textos longos são resumidos em partes
+de 24 mil caracteres, depois unidas, com contexto fixo de 12288. Quando a
+transcrição está pronta e só o resumo falhou, a nova tentativa refaz
+apenas o resumo. Uma transcrição refeita só substitui a anterior se não
+tiver mais trechos perdidos que ela.

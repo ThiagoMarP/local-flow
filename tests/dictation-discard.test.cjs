@@ -4,10 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-// The renderer's ES module dependency, loaded once for the vm context below.
-let realRecordingHint;
+// The renderer's ES module dependencies, loaded once for the vm context below.
+let realModules;
 test.before(async () => {
-  ({ recordingHint: realRecordingHint } = await import("../src/renderer/recording-hint.js"));
+  const loaded = await Promise.all([
+    "recording-hint", "delivery", "ipc-error", "stats",
+  ].map((name) => import(`../src/renderer/${name}.js`)));
+  realModules = Object.assign({}, ...loaded);
 });
 
 function deferred() {
@@ -28,7 +31,9 @@ function createRenderer(options = {}) {
   let transcriptions = 0;
   let command;
   const keydownListeners = [];
+  const track = { onended: null, stop() {} };
   let progressHandler;
+  let hotkeyHandler;
   let nextRun = 0;
 
   function makeNode() {
@@ -85,6 +90,8 @@ function createRenderer(options = {}) {
     onNavigate() {},
     onRevisionModeChanged() {},
     onRevisionEnabledChanged() {},
+    onHotkeyStatus(listener) { hotkeyHandler = listener; },
+    reportMeetingEvent() {},
     updateUiState(state) { uiStates.push(state); },
     reportDictationEvent(event) {
       events.push(event);
@@ -106,6 +113,9 @@ function createRenderer(options = {}) {
       return options.saveCorrection?.(id, text);
     },
     async clearTranscriptionHistory() { return true; },
+    async getUsageSummary() {
+      return { days: [], week: { words: 0 }, total: { transcriptions: 0 } };
+    },
   };
   const context = vm.createContext({
     document: {
@@ -126,7 +136,7 @@ function createRenderer(options = {}) {
       clearTimeout,
     },
     navigator: { mediaDevices: { getUserMedia: options.getUserMedia || (async () => ({
-      getTracks: () => [{ stop() {} }],
+      getTracks: () => [track],
     })) } },
     AudioContext: class {
       constructor() {
@@ -142,25 +152,38 @@ function createRenderer(options = {}) {
       async close() { await close.promise; this.state = "closed"; }
     },
     AudioWorkletNode: class {
-      constructor() { this.port = { onmessage: null, postMessage() {} }; worklet = this; }
+      constructor() {
+        const port = {
+          onmessage: null,
+          postMessage(message) {
+            if (message === "flush") port.onmessage({ data: { flushed: true } });
+          },
+        };
+        this.port = port;
+        worklet = this;
+      }
       connect() {}
       disconnect() {}
     },
     createSettingsController: () => ({
       setDisabled() {},
       get: () => ({ maxRecordingSeconds: 600 }),
-      getDraft: () => ({ replacements: [], snippets: [] }),
+      getDictationOptions: () => ({
+        profile: element("#profileSelect").value,
+        revisionEnabled: element("#revisionEnabledInput").checked,
+      }),
+      applyProfileAvailability: (profiles) =>
+        Object.values(profiles).filter((profile) => profile.available).length,
     }),
     createSetupController: () => ({ setDisabled() {}, setActiveProfile() {} }),
     createMeetingsController: () => ({ refresh: async () => {} }),
     isMeetingCapturing: () => false,
+    meetingStartedAt: () => null,
     startMeetingCapture: async () => {},
     stopMeetingCapture: async () => {},
     joinAndEncode: () => new Uint8Array(64),
-    formatTimeSaved: (minutes) => `${Math.round(minutes)} min`,
-    timeSavedMinutes: (words) => words / 40 - words / 150,
     panelShortcut: () => null,
-    recordingHint: (input) => realRecordingHint(input),
+    ...realModules,
     playStartCue() {},
     playStopCue() {},
   });
@@ -204,10 +227,21 @@ function createRenderer(options = {}) {
       return prevented;
     },
     progress(update) { progressHandler?.(update); },
+    hotkeyStatus(status) { hotkeyHandler(status); },
+    unplugMicrophone() { track.onended(); },
     events,
     close,
     cancelled,
   };
+}
+
+// Stopping still captures the end of the last word before anything else.
+async function waitForState(renderer, name) {
+  const until = Date.now() + 2000;
+  while (renderer.evaluate("state") !== name) {
+    assert.ok(Date.now() < until, `o painel não chegou a "${name}"`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 }
 
 function addVoicedAudio(renderer) {
@@ -278,18 +312,17 @@ test("Esc enquanto o microfone abre descarta a captura que chegar atrasada", asy
   assert.match(renderer.element("#status").textContent, /descartada/i);
 });
 
-test("Esc após parar, durante fechamento do áudio, impede iniciar o modelo", async () => {
+test("Esc após parar, enquanto o fim da fala é captado, impede iniciar o modelo", async () => {
   const renderer = createRenderer();
   await renderer.element("#recordButton").dispatch("click");
   addVoicedAudio(renderer);
   const stop = renderer.element("#stopButton").dispatch("click");
-  assert.equal(renderer.uiStates.at(-1).state, "processing");
   const runId = renderer.uiStates.at(-1).runId;
 
   assert.equal(renderer.keydown(), true);
   await new Promise(setImmediate);
   assert.equal(renderer.cancelCalls.length, 0);
-  assert.match(renderer.element("#status").textContent, /cancelado/i);
+  assert.match(renderer.element("#status").textContent, /descartada/i);
   assert.equal(renderer.uiStates.at(-1).runId, runId);
   renderer.close.resolve();
   await stop;
@@ -310,6 +343,7 @@ test("Esc durante transcrição aceita abort e ignora resultado tardio", async (
   addVoicedAudio(renderer);
   renderer.close.resolve();
   const stop = renderer.element("#stopButton").dispatch("click");
+  await waitForState(renderer, "processing");
   await new Promise(setImmediate);
 
   assert.equal(typeof invokedRunId, "string");
@@ -335,6 +369,7 @@ test("comando de Esc global confirmado cancela ditado em processamento", async (
   addVoicedAudio(renderer);
   renderer.close.resolve();
   const stop = renderer.element("#stopButton").dispatch("click");
+  await waitForState(renderer, "processing");
   await new Promise(setImmediate);
 
   await renderer.command({ action: "cancel", source: "escape" });
@@ -378,6 +413,7 @@ test("Esc após início da entrega preserva o resultado concluído", async () =>
   addVoicedAudio(renderer);
   renderer.close.resolve();
   const stop = renderer.element("#stopButton").dispatch("click");
+  await waitForState(renderer, "processing");
   await new Promise(setImmediate);
 
   assert.equal(renderer.keydown(), true);
@@ -521,4 +557,81 @@ test("ditado leva o estado do switch da revisão", async () => {
     await renderer.element("#stopButton").dispatch("click");
     assert.equal(payload.revisionEnabled, checked);
   }
+});
+
+// Soltar o atalho no fim da palavra cortava a última sílaba: a captura continua
+// por um instante e só então o ditado passa a processar.
+test("a fala que chega logo após parar entra no ditado", async () => {
+  const renderer = createRenderer({ transcribe: async () => ({ text: "Oi", autoPasted: true }) });
+  await renderer.element("#recordButton").dispatch("click");
+  addVoicedAudio(renderer);
+  renderer.close.resolve();
+  const before = renderer.evaluate("chunks.length");
+  const stop = renderer.command({ action: "stop" });
+  addVoicedAudio(renderer);
+  const captured = renderer.evaluate("chunks.length");
+  // Uma segunda parada enquanto isso não repete a transcrição.
+  await Promise.all([stop, renderer.command({ action: "stop" })]);
+  assert.equal(captured, before + 5);
+  assert.equal(renderer.transcriptions, 1);
+});
+
+test("microfone removido no meio transcreve o que já foi dito e avisa", async () => {
+  const renderer = createRenderer({ transcribe: async () => ({ text: "Metade", autoPasted: true }) });
+  await renderer.element("#recordButton").dispatch("click");
+  addVoicedAudio(renderer);
+  renderer.close.resolve();
+  renderer.unplugMicrophone();
+  await waitForState(renderer, "success");
+  assert.equal(renderer.transcriptions, 1);
+  assert.equal(renderer.element("#lastMessageText").value, "Metade");
+  assert.match(renderer.element("#lastMessageMeta").textContent, /microfone desconectou/);
+});
+
+// Um start que falhou com a parada pendente encerrava o ditado seguinte sozinho.
+test("parada pedida num início que falhou não encerra o próximo ditado", async () => {
+  const microphone = deferred();
+  let attempts = 0;
+  const renderer = createRenderer({
+    getUserMedia: () => {
+      attempts += 1;
+      if (attempts > 1) return Promise.resolve({ getTracks: () => [{ stop() {} }] });
+      return microphone.promise;
+    },
+  });
+  renderer.evaluate('setStatus("idle", "Pronto para gravar.")');
+  const failed = renderer.command({ action: "start" });
+  await renderer.command({ action: "stop" });
+  microphone.reject(Object.assign(new Error("bloqueado"), { name: "NotAllowedError" }));
+  await failed;
+  assert.equal(renderer.evaluate("state"), "error");
+
+  await renderer.command({ action: "start" });
+  assert.equal(renderer.evaluate("state"), "recording");
+});
+
+test("sem modelo instalado, o atalho tira a cápsula do ouvindo e diz o que falta", async () => {
+  const renderer = createRenderer();
+  renderer.evaluate('setStatus("setup-required", "Baixe um modelo de voz para começar.")');
+  await renderer.command({ action: "start" });
+  assert.equal(renderer.events.at(-1).type, "cancelled");
+  const capsule = renderer.uiStates.at(-1);
+  assert.equal(capsule.state, "error");
+  assert.equal(capsule.message, "Baixe um modelo de voz");
+});
+
+test("Ctrl + Win que parou de responder aparece no painel com a alternativa", async () => {
+  const renderer = createRenderer();
+  renderer.evaluate(`dictationShortcut = {
+    accelerator: "CommandOrControl+Alt+Space", display: "Ctrl + Alt + Espaço", registered: true, error: null,
+  }`);
+  const hotkey = { enabled: true, display: "Ctrl + Win" };
+  renderer.hotkeyStatus({ ...hotkey, ready: true });
+  assert.equal(renderer.element("#shortcutKey").textContent, "Ctrl + Win");
+  assert.match(renderer.element("#shortcutDescription").textContent, /Alternativa: Ctrl \+ Alt \+ Espaço/);
+  assert.equal(renderer.element("#shortcutStatus").textContent, "Ativo");
+
+  renderer.hotkeyStatus({ ...hotkey, ready: false });
+  assert.equal(renderer.element("#shortcutKey").textContent, "Ctrl + Alt + Espaço");
+  assert.match(renderer.element("#shortcutDescription").textContent, /não está respondendo/);
 });

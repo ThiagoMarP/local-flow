@@ -3,6 +3,7 @@ const {
   clipboard,
   crashReporter,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   Notification,
@@ -38,6 +39,7 @@ const {
 } = require("./services/meeting-summary-service.cjs");
 const { MeetingStore } = require("./services/meeting-store.cjs");
 const { MeetingCaptureStore } = require("./services/meeting-capture-store.cjs");
+const { UsageStore } = require("./services/usage-store.cjs");
 const { WindowManager } = require("./services/window-manager.cjs");
 const { registerAppIpc } = require("./app-ipc.cjs");
 const { DictationSession } = require("./dictation-session.cjs");
@@ -48,7 +50,8 @@ const { LastTranscriptionPaster } = require("./repaste.cjs");
 const { ShortcutRegistry } = require("./shortcut-registry.cjs");
 const { ToggleDictationController } = require("./shortcut-controller.cjs");
 const { EscapeShortcut } = require("./escape-shortcut.cjs");
-const { createHotkeyTrigger } = require("./hotkey-listener.cjs");
+const { HOTKEY_DISPLAY, createHotkeyTrigger } = require("./hotkey-listener.cjs");
+const { handleStartupFailure, runOptionalStep, shouldStartHidden: startsHidden } = require("./startup.cjs");
 const { WindowsBridge } = require("./windows-bridge.cjs");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
@@ -143,7 +146,12 @@ function notify(body) {
 }
 
 async function captureDictationTarget() {
-  const target = await windowsBridge.captureForeground();
+  // Not knowing the target costs the automatic paste, not the dictation: the
+  // text still ends on the clipboard.
+  const target = await windowsBridge.captureForeground().catch((error) => {
+    logger.warn("foreground_capture_failed", { reason: error?.name || "Error" });
+    return null;
+  });
   const clipboardSnapshot = clipboardService.snapshotText();
   if (!target) {
     return {
@@ -199,6 +207,13 @@ function createShortcutController() {
   shortcutController = new ToggleDictationController({
     captureTarget: captureDictationTarget,
     onStateChange: () => dictation.syncEscapeShortcut(),
+    // Recording a meeting and dictating both need the microphone. A meeting
+    // still being processed in the background does not block dictation.
+    canStart: () => {
+      if (!meetings.blocksDictation()) return true;
+      notify("Reunião gravando. Pare a gravação antes de ditar.");
+      return false;
+    },
     onStart: async () => {
       // Go straight to the recording wave on key press — no "opening mic"
       // spinner flash in between. The line just grows into the wave.
@@ -230,19 +245,37 @@ function handleGlobalShortcut(accelerator) {
   if (handleShortcutTestTrigger({ app, accelerator })) {
     return;
   }
-  // Mutuamente exclusivo com a GRAVAÇÃO de reunião (os dois usam o microfone).
-  // O processamento em 2º plano da reunião não bloqueia o ditado.
   toggleDictation();
 }
 
 function toggleDictation(options) {
-  // Mutuamente exclusivo com a GRAVAÇÃO de reunião (os dois usam o microfone).
-  // O processamento em 2º plano da reunião não bloqueia o ditado.
-  if (meetings.blocksDictation() && shortcutController.state === "idle") {
-    notify("Reunião gravando — pare a gravação antes de ditar.");
+  shortcutController.toggle(options).catch(reportShortcutError);
+}
+
+function sendHotkeyStatus({ ready }) {
+  const window = windowManager?.dashboardWindow;
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  window.webContents.send("hotkey:status", {
+    enabled: settingsStore.get().nativeHotkey,
+    ready,
+    display: HOTKEY_DISPLAY,
+  });
+}
+
+// The screen locked or the computer is going to sleep.
+function interruptDictationForSystem(reason) {
+  const { kept, cancelled } = dictation.interruptForSystem(reason);
+  hotkeyTrigger?.listener.resetKeys();
+  // A press that had not become a gesture yet may have opened the microphone.
+  prepareDictation("release");
+  if (kept) {
+    logger.info("dictation_kept_for_clipboard", { reason });
     return;
   }
-  shortcutController.toggle(options).catch(reportShortcutError);
+  if (cancelled) logger.warn("dictation_cancelled_by_system", { reason });
+  if (!meetings.ownsCapsule()) {
+    applyUiState({ state: "idle", message: "Pronto", profile: activeProfile });
+  }
 }
 
 // Opening the tray takes focus from the app the user was in, so whatever is in
@@ -354,9 +387,9 @@ app.whenReady().then(async () => {
   const settings = settingsStore.get();
   activeProfile = settings.profile;
   // Only the login item passes --hidden. A deliberate launch from Start (or
-  // right after installation) must always show the dashboard, even when the
-  // user chose to keep automatic Windows startup unobtrusive.
-  const shouldStartHidden = process.argv.includes("--hidden");
+  // right after installation) must always show the dashboard; an automatic
+  // Windows startup shows it too unless "Iniciar minimizado" is on.
+  const shouldStartHidden = startsHidden(process.argv, settings);
   if (singleInstanceTestRun) {
     console.log("LOCAL_FLOW_SINGLE_INSTANCE_PRIMARY_READY");
     return;
@@ -378,9 +411,18 @@ app.whenReady().then(async () => {
     baseDir: path.join(app.getPath("userData"), "meeting-captures"),
   });
   const meetingCaptureStore = new MeetingCaptureStore({ baseDir: meetingStore.baseDir });
-  await historyStore.migrateLegacyOnce(
-    path.join(app.getPath("userData"), "last-transcription.json"),
-  );
+  const usageStore = new UsageStore({
+    filePath: path.join(app.getPath("userData"), "usage-stats.json"),
+  });
+  // Unreadable history: keep the counts unseeded, so a later start can do it.
+  const pastTranscriptions = await runOptionalStep(logger, "history", () =>
+    historyStore.open(
+      path.join(app.getPath("userData"), "last-transcription.json"),
+    ));
+  if (pastTranscriptions) {
+    await runOptionalStep(logger, "usage", () =>
+      usageStore.seedFromHistory(pastTranscriptions));
+  }
   if (
     await runSetupSelfTest({
       app,
@@ -430,18 +472,29 @@ app.whenReady().then(async () => {
   windowsBridge.start();
   clipboardService = new ClipboardService({ clipboard, windowsBridge });
   const loginItemService = new LoginItemService({ app, projectRoot });
-  const canManageLoginItem = !automatedRun && !singleInstanceTestRun;
-  if (canManageLoginItem) {
-    loginItemService.apply(settings.launchAtLogin);
+  // A dev run would point the user's autostart at electron.exe.
+  const canManageLoginItem =
+    app.isPackaged && !automatedRun && !singleInstanceTestRun;
+  // Unreadable settings are defaults for now; they must not turn autostart off.
+  if (canManageLoginItem && !settingsStore.unreadable) {
+    await runOptionalStep(logger, "login_item", () =>
+      loginItemService.sync(settings.launchAtLogin));
   }
 
-  await cleanOldEntries({
+  await runOptionalStep(logger, "old_jobs", () => cleanOldEntries({
     baseDir: path.join(os.tmpdir(), "local-flow"),
     prefix: "job-",
     olderThanMs: 6 * 60 * 60 * 1000,
     logger,
-  });
-  await logger.prune();
+  }));
+  // Interrupted model downloads are kept to be resumed, but not forever.
+  await runOptionalStep(logger, "old_downloads", () => cleanOldEntries({
+    baseDir: appPaths.modelsDir,
+    suffix: ".part",
+    olderThanMs: 7 * 24 * 60 * 60 * 1000,
+    logger,
+  }));
+  await runOptionalStep(logger, "old_logs", () => logger.prune());
   await logger.info("app_ready", {
     version: app.getVersion(),
     profile: settings.profile,
@@ -488,12 +541,12 @@ app.whenReady().then(async () => {
 
   // IPC must exist before the windows load, or an early renderer call fails.
   dictation = new DictationSession({
-    clipboard,
     clipboardService,
     historyStore,
     logger,
     settingsStore,
     transcriptionPipeline,
+    usageStore,
     windowManager,
   });
   meetings = new MeetingController({
@@ -508,8 +561,13 @@ app.whenReady().then(async () => {
     applyUiState,
     getActiveProfile: () => activeProfile,
     isDictationBusy: () => dictation.isBusy(),
-    isDictationRecording: () =>
-      ["starting", "recording"].includes(shortcutController?.state),
+    isDictationRecording: () => dictation.isRecording(),
+    // The Whisper profiles only check the model file; the engine counts too.
+    isModelInstalled: async (profile) => {
+      const runtime = await inspectAsrRuntime(projectRoot, appPaths);
+      return runtime.profiles[profile]?.available === true &&
+        (profile === "parakeet" || runtime.whisperAvailable);
+    },
   });
   const lastTranscriptionPaster = new LastTranscriptionPaster({
     historyStore,
@@ -530,7 +588,7 @@ app.whenReady().then(async () => {
     settingsStore,
     windowManager,
     onDictation: handleGlobalShortcut,
-    onMeeting: () => meetings.toggle(),
+    onMeeting: () => meetings.toggle(undefined, { fromShortcut: true }),
     onRepaste: () => lastTranscriptionPaster.paste(),
     disableEscape: () => escapeShortcut?.setEnabled(false),
     syncEscape: () => dictation.syncEscapeShortcut(),
@@ -547,6 +605,7 @@ app.whenReady().then(async () => {
     revisionService,
     settingsStore,
     historyStore,
+    usageStore,
     loginItemService,
     canManageLoginItem,
     windowManager,
@@ -576,7 +635,7 @@ app.whenReady().then(async () => {
         payload = { ...payload, locked: !shortcutController?.isHoldGesture() };
       }
     }
-    applyUiState(payload);
+    applyUiState(meetings.withActiveProfile(payload));
   });
 
   windowManager.setProfile(activeProfile);
@@ -637,6 +696,7 @@ app.whenReady().then(async () => {
       onEscape: () => dictation.cancel("escape"),
       onPrepare: () => prepareDictation("prepare"),
       onRelease: () => prepareDictation("release"),
+      onStatus: sendHotkeyStatus,
       logger,
     });
     dictation.attachControls({ hotkeyTrigger });
@@ -656,20 +716,17 @@ app.whenReady().then(async () => {
   }
 
   app.on("activate", () => windowManager.showDashboard());
-  const cancelForSystemState = (reason) => {
-    dictation.cancel(reason);
-    applyUiState({
-      state: "idle",
-      message: "Pronto",
-      profile: activeProfile,
-    });
-    logger.warn("dictation_cancelled_by_system", { reason });
-  };
-  powerMonitor.on("suspend", () => cancelForSystemState("suspend"));
-  powerMonitor.on("lock-screen", () =>
-    cancelForSystemState("lock-screen"),
-  );
-});
+  powerMonitor.on("suspend", () => interruptDictationForSystem("suspend"));
+  powerMonitor.on("lock-screen", () => interruptDictationForSystem("lock-screen"));
+  powerMonitor.on("resume", () => hotkeyTrigger?.listener.resetKeys());
+  powerMonitor.on("unlock-screen", () => hotkeyTrigger?.listener.resetKeys());
+}).catch((error) => handleStartupFailure(error, {
+  app,
+  dialog,
+  logger,
+  windowManager,
+  automatedRun: automatedRun || singleInstanceTestRun,
+}));
 
 app.on("before-quit", () => windowManager?.beginQuit());
 app.on("will-quit", () => {

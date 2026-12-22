@@ -5,10 +5,13 @@ import { createSettingsController } from "./settings-controller.js";
 import { createSetupController } from "./setup-controller.js";
 import {
   isMeetingCapturing,
+  meetingStartedAt,
   startMeetingCapture,
   stopMeetingCapture,
 } from "./meeting-recorder.js";
 import { createMeetingsController } from "./meetings-controller.js";
+import { describeDelivery } from "./delivery.js";
+import { ipcErrorMessage } from "./ipc-error.js";
 import { recordingHint } from "./recording-hint.js";
 import { formatTimeSaved, timeSavedMinutes } from "./stats.js";
 import { panelShortcut } from "./panel-shortcuts.js";
@@ -101,6 +104,9 @@ const startMinimizedInput = document.querySelector(
 const settingsSaveStatus = document.querySelector(
   "#settingsSaveStatus",
 );
+const appNotice = document.querySelector("#appNotice");
+const appNoticeText = document.querySelector("#appNotice p");
+const appNoticeButton = document.querySelector("#appNotice button");
 const settingsController = createSettingsController({
   profileSelect,
   vocabularyInput,
@@ -129,8 +135,12 @@ const settingsController = createSettingsController({
   shortcutStatus,
   settingsSaveStatus,
   ollamaStatus,
+  onSettingsSaved: showShortcuts,
 });
 
+// False when the app shipped without any speech engine: nothing can be dictated
+// and only a reinstall fixes it.
+let canTranscribe = true;
 let availableProfileCount = 0;
 let availableProfiles = {};
 let meetingProfileAvailable = false;
@@ -153,20 +163,8 @@ function syncMeetingModelAvailability() {
 function applyProfileAvailability(profiles) {
   if (!profiles) return;
   availableProfiles = profiles;
-  availableProfileCount = Object.values(profiles).filter(
-    (profile) => profile?.available,
-  ).length;
+  availableProfileCount = settingsController.applyProfileAvailability(profiles);
   modelsNavAlert.hidden = availableProfileCount > 0;
-  for (const option of profileSelect.options) {
-    option.disabled = !profiles[option.value]?.available;
-  }
-  if (profiles[profileSelect.value]?.available === false) {
-    const firstAvailable = [...profileSelect.options].find(
-      (option) => !option.disabled,
-    );
-    if (firstAvailable) profileSelect.value = firstAvailable.value;
-  }
-  settingsController.syncSelectPickers();
   if (availableProfileCount > 0 && state === "setup-required") {
     setStatus("idle", "Pronto para gravar.");
   }
@@ -192,7 +190,10 @@ function useModel(profile) {
   profileSelect.dispatchEvent(new Event("change"));
 }
 
-const microphone = createMicrophone({ onFrame: handleCaptureFrame });
+const microphone = createMicrophone({
+  onFrame: handleCaptureFrame,
+  onLost: handleMicrophoneLost,
+});
 let chunks = [];
 let recordingStartedAt = 0;
 let timerInterval;
@@ -201,6 +202,12 @@ let lastLevelPublish = 0;
 let recordingSource = "manual";
 let pendingShortcutStop = false;
 let maxDurationStopRequested = false;
+// Settings as they were when the recording started: later edits belong to the
+// next dictation.
+let dictationOptions = null;
+// The run whose last words are still being captured after a stop.
+let stoppingRunId = null;
+let microphoneLost = false;
 let dictationGeneration = 0;
 let activeRunId = null;
 let transcriptionStarted = false;
@@ -235,7 +242,6 @@ function reportDictationEvent(event) {
 }
 let maxPeak = 0;
 let speechFrameCount = 0;
-let nativeHotkeyEnabled = false;
 let meetingPhase = "idle";
 let meetingTogglePending = false;
 // Require sustained energy instead of trusting one peak: a click or automatic
@@ -303,13 +309,15 @@ function publishUiState(overrides = {}) {
   window.localFlow.updateUiState(payload);
 }
 
-function setStatus(nextState, message) {
+// `capsule` replaces fields of what the capsule gets, when its few words must
+// differ from the panel's sentence.
+function setStatus(nextState, message, capsule) {
   state = nextState;
   statusElement.textContent = message;
   const isIdle =
     state === "idle" || state === "success" || state === "error";
   const busy = isBusyState(state);
-  recordButton.disabled = !isIdle || isMeetingCapturing();
+  recordButton.disabled = !isIdle || !canTranscribe || isMeetingCapturing();
   stopButton.disabled = state !== "recording";
   discardRecordingButton.disabled = deliveryCommitted || ![
     "requesting",
@@ -317,12 +325,10 @@ function setStatus(nextState, message) {
     "processing",
     "revising",
   ].includes(state);
-  profileSelect.disabled = busy;
-  vocabularyInput.disabled = busy;
   settingsController.setDisabled(busy);
   setupController.setDisabled(busy);
   setMeetingStatus(meetingPhase, meetingStatusElement.textContent);
-  publishUiState();
+  publishUiState(capsule);
 }
 
 function setMeetingStatus(nextPhase, message) {
@@ -338,15 +344,10 @@ function setMeetingStatus(nextPhase, message) {
     meetingTogglePending || nextPhase !== "recording";
   recordButton.disabled =
     meetingTogglePending ||
+    !canTranscribe ||
     ["starting", "recording", "stopping"].includes(nextPhase) ||
     isMeetingCapturing() ||
     !["idle", "success", "error"].includes(state);
-}
-
-function meetingErrorMessage(error) {
-  return String(error?.message || error)
-    .replace(/^Error invoking remote method '[^']*':\s*/i, "")
-    .replace(/^(Uncaught )?Error:\s*/i, "");
 }
 
 function formatTimestamp(at) {
@@ -402,7 +403,7 @@ function setLastMessageDelivery(note) {
 async function copyLastMessage() {
   if (!lastMessageText.value) return;
   await window.localFlow.copyText(lastMessageText.value);
-  lastMessageMeta.textContent = "Copiado — é só dar Ctrl + V.";
+  lastMessageMeta.textContent = "Copiado. É só dar Ctrl + V.";
   window.clearTimeout(copyFeedbackTimer);
   copyFeedbackTimer = window.setTimeout(() => {
     lastMessageMeta.textContent = lastMessageRestMeta;
@@ -480,6 +481,14 @@ function handleCaptureFrame({ samples, peak, rms = 0 }) {
   }
 }
 
+// Unplugged or dropped by Bluetooth mid-sentence: what was already said is
+// still good, so it is transcribed instead of recording silence.
+function handleMicrophoneLost() {
+  if (state !== "recording") return;
+  microphoneLost = true;
+  stopAndTranscribe(recordingSource);
+}
+
 // Ctrl+Win was pressed and may become a dictation: open the microphone now.
 function prepareRecording() {
   if (!["idle", "success", "error"].includes(state) || isMeetingCapturing()) return;
@@ -492,6 +501,10 @@ async function startRecording(source = "manual") {
   activeRunId = runId;
   transcriptionStarted = false;
   deliveryCommitted = false;
+  // Left over from a start that failed, it would end this recording by itself.
+  pendingShortcutStop = false;
+  microphoneLost = false;
+  dictationOptions = settingsController.getDictationOptions();
   try {
     recordingSource = source;
     maxDurationStopRequested = false;
@@ -615,6 +628,13 @@ async function stopAndTranscribe(source = recordingSource) {
     }
     return;
   }
+  // A second stop while the first one is still collecting the last words.
+  if (stoppingRunId === runId) return;
+  stoppingRunId = runId;
+  await microphone.drain();
+  if (stoppingRunId === runId) stoppingRunId = null;
+  if (generation !== dictationGeneration || state !== "recording") return;
+  // Only now, or the cue itself would be the end of the recording.
   if (soundCuesEnabled()) playStopCue();
   // Fast no-speech check: if the recording never crossed the speech threshold,
   // skip the whole transcription (model load + inference) and answer instantly
@@ -624,7 +644,9 @@ async function stopAndTranscribe(source = recordingSource) {
     if (generation !== dictationGeneration) return;
     chunks = [];
     maxDurationStopRequested = false;
-    setStatus("idle", "Nada detectado — fale algo.");
+    setStatus("idle", microphoneLost
+      ? "O microfone desconectou antes de captar fala."
+      : "Nada detectado. Fale algo.");
     reportDictationEvent({
       type: "cancelled",
       source,
@@ -648,24 +670,14 @@ async function stopAndTranscribe(source = recordingSource) {
   }
 
   try {
-    setStatus("processing", "Transcrevendo localmente…");
-    const vocabulary = vocabularyInput.value
-      .split(",")
-      .map((term) => term.trim())
-      .filter(Boolean);
-    const settingsDraft = settingsController.getDraft();
+    setStatus("processing", microphoneLost
+      ? "O microfone desconectou. Transcrevendo o que foi gravado…"
+      : "Transcrevendo localmente…");
     transcriptionStarted = true;
     const result = await window.localFlow.transcribe({
       runId,
       audio: wav,
-      profile: profileSelect.value,
-      vocabulary,
-      revisionEnabled: revisionEnabledInput.checked,
-      revisionMode: revisionModeSelect.value,
-      revisionModel: revisionModelSelect.value,
-      writingProfile: writingProfileSelect.value,
-      replacements: settingsDraft.replacements,
-      snippets: settingsDraft.snippets,
+      ...dictationOptions,
     });
     if (generation !== dictationGeneration || runId !== activeRunId) return;
     transcriptionStarted = false;
@@ -675,32 +687,15 @@ async function stopAndTranscribe(source = recordingSource) {
       originalText: result.originalText !== result.text ? result.originalText : null,
       at: Date.now(),
     });
-    loadHistory();
-    const copiedOnly =
-      result.reason === "auto-paste-disabled" ||
-      result.reason === "manual-recording";
-    const deliveryMessage = result.autoPasted
-      ? "Colagem enviada; confira o campo."
-      : copiedOnly
-        ? "Transcrição concluída e copiada."
-        : "Não consegui colar; use Ctrl+V.";
-    const deliveryNote = result.autoPasted
-      ? result.clipboardRestored
-        ? "Se faltar, clique em Copiar e use Ctrl+V."
-        : "Texto também copiado; use Ctrl+V se faltar."
-      : copiedOnly
-        ? "Use Ctrl+V para inserir."
-        : "Texto copiado; use Ctrl+V para inserir.";
-    setLastMessageDelivery(
-      result.revision?.fallback
-        ? `${deliveryNote} Revisão não aplicada; texto original mantido.`
-        : deliveryNote,
-    );
-    deliveryNeedsManualPaste = !result.autoPasted;
-    setStatus(
-      "success",
-      deliveryMessage,
-    );
+    loadHistory().catch(() => {});
+    const delivery = describeDelivery(result);
+    setLastMessageDelivery([
+      delivery.note,
+      result.revision?.fallback && "Revisão não aplicada; texto original mantido.",
+      microphoneLost && "O microfone desconectou no meio; confira o final.",
+    ].filter(Boolean).join(" "));
+    deliveryNeedsManualPaste = delivery.manualPaste;
+    setStatus(delivery.state, delivery.message, delivery.capsule);
     reportDictationEvent({
       type: "completed",
       source,
@@ -720,12 +715,7 @@ async function stopAndTranscribe(source = recordingSource) {
       reportDictationEvent({ type: "cancelled", source });
       return;
     }
-    // Electron wraps handler rejections as "Error invoking remote method
-    // 'transcription:run': Error: <real message>". Strip that noise so the
-    // capsule shows the actionable message we actually threw.
-    const message = String(error?.message || error)
-      .replace(/^Error invoking remote method '[^']*':\s*/i, "")
-      .replace(/^(Uncaught )?Error:\s*/i, "");
+    const message = ipcErrorMessage(error);
     setStatus("error", `Falha na transcrição: ${message}`);
     reportDictationEvent({
       type: "error",
@@ -756,7 +746,7 @@ copyLastOriginalButton.addEventListener("click", async (event) => {
   event.stopPropagation();
   if (!lastOriginalText) return;
   await window.localFlow.copyText(lastOriginalText);
-  lastMessageMeta.textContent = "Original copiado — use Ctrl + V.";
+  lastMessageMeta.textContent = "Original copiado. Use Ctrl + V.";
   window.clearTimeout(copyFeedbackTimer);
   copyFeedbackTimer = window.setTimeout(() => {
     lastMessageMeta.textContent = lastMessageRestMeta;
@@ -898,19 +888,23 @@ function createHistoryEditor(item, textNode, deliveredButton) {
   return { editor, input };
 }
 
-function renderHistory(items) {
+function renderHistory(items, query = "") {
   openHistoryEditor = null;
-  historyCount.textContent = String(items.length);
+  historyCount.textContent = query
+    ? `${items.length} de ${allHistory.length}`
+    : String(items.length);
   historyList.replaceChildren();
+  // "Limpar histórico" erases everything, whatever the search shows.
+  historyClearButton.disabled = !allHistory.length;
   if (!items.length) {
     const empty = document.createElement("p");
     empty.className = "history-empty";
-    empty.textContent = "Nenhuma transcrição ainda. Dite com o atalho e o texto aparece aqui.";
+    empty.textContent = allHistory.length
+      ? "Nenhuma transcrição com esse texto."
+      : "Nenhuma transcrição ainda. Dite com o atalho e o texto aparece aqui.";
     historyList.append(empty);
-    historyClearButton.disabled = true;
     return;
   }
-  historyClearButton.disabled = false;
   let lastDay = null;
   for (const item of items) {
     const day = historyDayLabel(item.at);
@@ -1006,32 +1000,24 @@ function profileLabel(value) {
       standard: "Medium",
       accurate: "Large V3 Turbo",
       parakeet: "Parakeet v3",
-    }[value] || "—"
+    }[value] || "nenhum"
   );
 }
 
 // The dictation model shows by name on Início and is marked "Em uso" on the
 // Modelos page.
 function showActiveModel() {
-  if (statModel) statModel.textContent = profileLabel(profileSelect.value);
+  statModel.textContent = profileLabel(profileSelect.value);
   setupController.setActiveProfile(profileSelect.value);
 }
 
-function renderStats(items) {
-  if (statTotal) statTotal.textContent = String(items.length);
-  if (statWords) {
-    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const words = items
-      .filter((item) => (item.at || 0) >= weekAgo)
-      .reduce(
-        (sum, item) =>
-          sum + item.text.trim().split(/\s+/).filter(Boolean).length,
-        0,
-      );
-    statWords.textContent = words.toLocaleString("pt-BR");
-    if (statTimeSaved) statTimeSaved.textContent = formatTimeSaved(timeSavedMinutes(words));
-  }
-  showActiveModel();
+// Counted by the main process as each dictation ends: the history only keeps
+// the last 200 and can be cleared, so adding it up would undercount.
+async function loadUsage() {
+  const { week, total } = await window.localFlow.getUsageSummary();
+  statTotal.textContent = total.transcriptions.toLocaleString("pt-BR");
+  statWords.textContent = week.words.toLocaleString("pt-BR");
+  statTimeSaved.textContent = formatTimeSaved(timeSavedMinutes(week.words));
 }
 
 function applyHistoryFilter() {
@@ -1042,7 +1028,7 @@ function applyHistoryFilter() {
           .filter(Boolean)
           .some((text) => text.toLowerCase().includes(query)))
     : allHistory;
-  renderHistory(items);
+  renderHistory(items, query);
 }
 
 async function loadHistory() {
@@ -1050,8 +1036,8 @@ async function loadHistory() {
   const items = await window.localFlow.getTranscriptionHistory();
   if (generation !== historyLoadGeneration) return null;
   allHistory = Array.isArray(items) ? items : [];
-  renderStats(allHistory);
   applyHistoryFilter();
+  loadUsage().catch(() => {});
   return allHistory;
 }
 
@@ -1067,6 +1053,8 @@ function showPage(name) {
     page.hidden = page.dataset.page !== name;
   }
   if (name === "models") showActiveModel();
+  // Ollama can have been opened or closed since the last look.
+  if (name === "settings") settingsController.refreshOllama().catch(() => {});
   // Recarrega as reuniões ao abrir a página (uma captura pode ter ocorrido).
   if (name === "meetings") meetingsController.refresh().catch(() => {});
 }
@@ -1104,19 +1092,54 @@ function selectedShortcutLabel(select) {
   return select.selectedOptions[0]?.textContent || "indisponível";
 }
 
-shortcutSelect.addEventListener("change", () => {
-  const label = selectedShortcutLabel(shortcutSelect);
-  if (nativeHotkeyEnabled) {
+// Ctrl+Win is watched by a Windows helper that can stop answering; the other
+// shortcut is registered by Electron and works on its own.
+let nativeHotkey = { enabled: false, status: "starting", display: "Ctrl + Win" };
+let dictationShortcut = { accelerator: "", display: "", registered: false, error: null };
+
+function showDictationShortcut() {
+  const usesHotkey = nativeHotkey.enabled && nativeHotkey.status !== "unavailable";
+  const { registered, display, error } = dictationShortcut;
+  if (usesHotkey) {
+    shortcutKey.textContent = nativeHotkey.display;
     shortcutDescription.textContent =
-      `Toque duas vezes para fixar a gravação ou segure para ditar. ` +
-      `Alternativa: ${label}.`;
-  } else {
-    shortcutKey.textContent = label;
+      "Toque duas vezes para fixar a gravação ou segure para ditar." +
+      (registered ? ` Alternativa: ${display}.` : "");
+    shortcutStatus.textContent = nativeHotkey.status === "ready" ? "Ativo" : "Iniciando…";
+    shortcutStatus.classList.toggle("error", false);
+    return;
   }
+  shortcutKey.textContent = display;
+  shortcutDescription.textContent = error ||
+    (nativeHotkey.enabled ? `O ${nativeHotkey.display} não está respondendo. Use este. ` : "") +
+    "Pressione uma vez para iniciar e novamente para transcrever.";
+  shortcutStatus.textContent = registered ? "Ativo" : "Indisponível";
+  shortcutStatus.classList.toggle("error", !registered);
+}
+
+// After a save, so a shortcut Windows refused never shows up as the active one.
+function showShortcuts(settings) {
+  if (settings.shortcut !== dictationShortcut.accelerator) {
+    dictationShortcut = {
+      accelerator: settings.shortcut,
+      display: settings.shortcutDisplay,
+      registered: true,
+      error: null,
+    };
+  }
+  meetingShortcutHint.textContent = settings.meetingShortcutDisplay;
+  showDictationShortcut();
+}
+
+window.localFlow.onHotkeyStatus((status) => {
+  nativeHotkey = {
+    enabled: status.enabled,
+    display: status.display,
+    status: status.ready ? "ready" : "unavailable",
+  };
+  showDictationShortcut();
 });
-meetingShortcutSelect.addEventListener("change", () => {
-  meetingShortcutHint.textContent = selectedShortcutLabel(meetingShortcutSelect);
-});
+
 meetingProfileSelect.addEventListener("change", syncMeetingModelAvailability);
 // Reuniões page: which models the next meeting will use, so a Small left on
 // by accident is visible before recording.
@@ -1124,7 +1147,7 @@ function showMeetingModels() {
   const hint = document.querySelector("#meetingModelHint");
   if (!hint) return;
   const transcription = selectedShortcutLabel(meetingProfileSelect);
-  const summaryModel = meetingSummaryModelSelect.value || "—";
+  const summaryModel = meetingSummaryModelSelect.value || "nenhum";
   hint.textContent = `Transcrição: ${transcription} · Resumo: ${summaryModel}`;
 }
 meetingProfileSelect.addEventListener("change", showMeetingModels);
@@ -1138,7 +1161,9 @@ let historyClearArmed = false;
 historyClearButton.addEventListener("click", async () => {
   if (!historyClearArmed) {
     historyClearArmed = true;
-    historyClearButton.textContent = "Confirmar limpeza?";
+    historyClearButton.textContent = allHistory.length === 1
+      ? "Apagar 1 transcrição?"
+      : `Apagar as ${allHistory.length} transcrições?`;
     window.setTimeout(() => {
       historyClearArmed = false;
       historyClearButton.textContent = "Limpar histórico";
@@ -1171,15 +1196,20 @@ window.localFlow.onDictationCommand(async (command) => {
     return;
   }
   if (command?.action === "start") {
-    if (["idle", "success", "error"].includes(state)) {
+    if (canTranscribe && ["idle", "success", "error"].includes(state)) {
       await startRecording("shortcut");
     } else if (state !== "recording" && state !== "requesting") {
-      // Busy with something we can't interrupt (e.g. a transcription). Let main
-      // reset so its state machine doesn't drift away from ours.
+      // Busy with something we can't interrupt (e.g. a transcription), or no
+      // model to dictate with. Let main reset so its state machine doesn't
+      // drift away from ours, and take the capsule out of the "recording" it
+      // shows as soon as the key is pressed.
       reportDictationEvent({
         type: "cancelled",
         source: "shortcut",
       });
+      publishUiState(state === "setup-required"
+        ? { state: "error", message: "Baixe um modelo de voz" }
+        : {});
     }
     return;
   }
@@ -1204,6 +1234,13 @@ window.localFlow.onDictationCommand(async (command) => {
   }
 });
 
+let meetingTimerInterval;
+function showMeetingTime() {
+  const startedAt = meetingStartedAt();
+  if (startedAt) meetingTimerElement.textContent = formatDuration(Date.now() - startedAt);
+  else window.clearInterval(meetingTimerInterval);
+}
+
 async function runMeetingCommand(command) {
   if (command?.action === "start") {
     setMeetingStatus("starting", "Abrindo as fontes de áudio…");
@@ -1215,13 +1252,15 @@ async function runMeetingCommand(command) {
       });
       if (isMeetingCapturing()) {
         setMeetingStatus("recording", "Gravando reunião…");
+        window.clearInterval(meetingTimerInterval);
+        meetingTimerInterval = window.setInterval(showMeetingTime, 500);
       } else {
         setMeetingStatus("error", "Não foi possível iniciar a reunião.");
       }
     } catch (error) {
       setMeetingStatus(
         "error",
-        `Não foi possível iniciar a reunião: ${meetingErrorMessage(error)}`,
+        `Não foi possível iniciar a reunião: ${ipcErrorMessage(error)}`,
       );
     }
   } else if (command?.action === "stop") {
@@ -1229,7 +1268,9 @@ async function runMeetingCommand(command) {
     try {
       const saved = await stopMeetingCapture();
       if (saved) {
-        if (meetingPhase === "stopping") {
+        if (saved.chunkCount === 0) {
+          setMeetingStatus("error", "A reunião terminou antes de salvar áudio.");
+        } else if (meetingPhase === "stopping") {
           setMeetingStatus(
             "processing",
             "Gravação salva. Transcrevendo e resumindo em segundo plano…",
@@ -1237,12 +1278,14 @@ async function runMeetingCommand(command) {
         }
         await meetingsController.refresh().catch(() => {});
       } else {
+        // The start never got here. Main still thinks a meeting is recording.
+        window.localFlow.reportMeetingEvent({ type: "not-capturing" });
         setMeetingStatus("idle", "Nenhuma reunião em gravação.");
       }
     } catch (error) {
       setMeetingStatus(
         "error",
-        `Não foi possível salvar a reunião: ${meetingErrorMessage(error)}`,
+        `Não foi possível salvar a reunião: ${ipcErrorMessage(error)}`,
       );
     }
   }
@@ -1257,7 +1300,7 @@ window.localFlow.onMeetingCommand((command) => {
     .catch((error) => {
       setMeetingStatus(
         "error",
-        `Falha ao controlar a reunião: ${meetingErrorMessage(error)}`,
+        `Falha ao controlar a reunião: ${ipcErrorMessage(error)}`,
       );
     });
 });
@@ -1268,19 +1311,17 @@ async function requestMeetingToggle(desiredAction) {
   setMeetingStatus(meetingPhase, meetingStatusElement.textContent);
   try {
     const result = await window.localFlow.toggleMeetingCapture(desiredAction);
-    if (!result?.ok) {
-      const message = result?.reason || "Não foi possível alterar a gravação.";
+    if (!result?.ok && result?.code !== "too-soon") {
+      const phase = result?.code === "model-missing" ? "setup-required" : "error";
       setMeetingStatus(
-        isMeetingCapturing() ? "recording" : "error",
-        message === "dictation-active"
-          ? "Finalize o ditado antes de iniciar a reunião."
-          : message,
+        isMeetingCapturing() ? "recording" : phase,
+        result?.reason || "Não foi possível alterar a gravação.",
       );
     }
   } catch (error) {
     setMeetingStatus(
       isMeetingCapturing() ? "recording" : "error",
-      `Falha ao controlar a reunião: ${meetingErrorMessage(error)}`,
+      `Falha ao controlar a reunião: ${ipcErrorMessage(error)}`,
     );
   } finally {
     meetingTogglePending = false;
@@ -1291,20 +1332,19 @@ async function requestMeetingToggle(desiredAction) {
 meetingStartButton.addEventListener("click", () => requestMeetingToggle("start"));
 meetingStopButton.addEventListener("click", () => requestMeetingToggle("stop"));
 
-window.localFlow.onUiState((next) => {
-  if (next?.state === "meeting") {
-    meetingTimerElement.textContent = formatDuration(next.elapsedMs || 0);
-  }
-});
-
-window.localFlow.onMeetingStatus?.((update) => {
+window.localFlow.onMeetingStatus((update) => {
   if (!update) return;
-  if (update.current !== false && !isMeetingCapturing()) {
+  if (update.state === "warning") {
+    // One of the sources dropped and the recording goes on.
+    if (isMeetingCapturing()) setMeetingStatus("recording", update.message);
+  } else if (update.current !== false && !isMeetingCapturing()) {
     if (update.state === "processing") {
       setMeetingStatus(
         "processing",
         update.message || "Processando reunião em segundo plano…",
       );
+    } else if (update.state === "idle") {
+      setMeetingStatus("idle", update.message || "Pronto para gravar.");
     } else if (update.state === "success") {
       setMeetingStatus("idle", update.message || "Reunião concluída.");
     } else if (update.state === "partial") {
@@ -1345,20 +1385,30 @@ window.localFlow.onTranscriptionProgress((progress) => {
   }
 });
 
+// What main had to recover while opening (a damaged file set aside, settings
+// that could not be read), in sentences ready to show.
+function showNotices(notices) {
+  if (!notices?.length) return;
+  appNoticeText.textContent = notices.join(" ");
+  appNotice.hidden = false;
+}
+appNoticeButton.addEventListener("click", () => {
+  appNotice.hidden = true;
+});
+
 async function initialize() {
   try {
     const runtime = await window.localFlow.inspectRuntime();
+    showNotices(runtime.notices);
     await setupController.refresh();
-    setLastMessage(await window.localFlow.getLastTranscription());
-    await loadHistory();
-    if (!runtime.whisperAvailable && !runtime.parakeetAvailable) {
-      setStatus(
-        "error",
-        "Nenhum mecanismo de transcrição foi encontrado. Reinstale o aplicativo.",
-      );
-      return;
+    try {
+      setLastMessage(await window.localFlow.getLastTranscription());
+      await loadHistory();
+    } catch {
+      // The notice above already says the history could not be read; dictation
+      // does not depend on it.
     }
-
+    canTranscribe = Boolean(runtime.whisperAvailable || runtime.parakeetAvailable);
     applyProfileAvailability(runtime.profiles);
 
     await settingsController.initialize(
@@ -1369,34 +1419,25 @@ async function initialize() {
     // model constraints again so an unavailable saved profile is never used.
     applyProfileAvailability(runtime.profiles);
     showActiveModel();
-    meetingShortcutHint.textContent = selectedShortcutLabel(meetingShortcutSelect);
     syncMeetingModelAvailability();
     showMeetingModels();
-    const hotkey = runtime.hotkey || {};
-    nativeHotkeyEnabled = Boolean(hotkey.enabled);
-    if (hotkey.enabled) {
-      shortcutKey.textContent = hotkey.display;
-      shortcutDescription.textContent =
-        `Toque duas vezes para fixar a gravação ou segure para ditar. ` +
-        `Alternativa: ${runtime.shortcut.display}.`;
-      shortcutStatus.textContent = hotkey.ready ? "Ativo" : "Iniciando…";
-      shortcutStatus.classList.toggle("error", false);
-    } else {
-      shortcutKey.textContent = runtime.shortcut.display;
-      shortcutDescription.textContent =
-        runtime.shortcut.mode === "toggle"
-          ? "Pressione uma vez para iniciar e novamente para transcrever."
-          : "Segure para falar e solte para transcrever.";
-      shortcutStatus.textContent = runtime.shortcut.registered
-        ? "Ativo"
-        : "Indisponível";
-      shortcutStatus.classList.toggle("error", !runtime.shortcut.registered);
-      if (runtime.shortcut.error) {
-        shortcutDescription.textContent = runtime.shortcut.error;
-      }
+    dictationShortcut = runtime.shortcut;
+    // A status that already arrived is newer than this snapshot.
+    if (nativeHotkey.status === "starting") {
+      nativeHotkey = {
+        enabled: Boolean(runtime.hotkey?.enabled),
+        display: runtime.hotkey?.display || nativeHotkey.display,
+        status: runtime.hotkey?.ready ? "ready" : "starting",
+      };
     }
+    showShortcuts(runtime.settings);
 
-    if (availableProfileCount === 0) {
+    if (!canTranscribe) {
+      setStatus(
+        "error",
+        "Falta a parte do aplicativo que transforma a voz em texto. Reinstale o Local Flow.",
+      );
+    } else if (availableProfileCount === 0) {
       showPage("models");
       setStatus(
         "setup-required",
@@ -1413,7 +1454,7 @@ async function initialize() {
       await runMicrophoneSelfTest();
     }
   } catch (error) {
-    setStatus("error", `Falha ao iniciar: ${error.message}`);
+    setStatus("error", `Falha ao iniciar: ${ipcErrorMessage(error)}`);
   }
 }
 

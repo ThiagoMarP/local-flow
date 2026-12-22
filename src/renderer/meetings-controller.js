@@ -3,6 +3,7 @@
 // light list up front, content built as DOM (no innerHTML) to stay within the
 // renderer's CSP and avoid injecting model output as markup.
 
+import { ipcErrorMessage } from "./ipc-error.js";
 import { formatOffset, transcriptTurns } from "./meeting-transcript.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -13,15 +14,6 @@ const PROFILE_LABELS = {
   accurate: "Large V3 Turbo",
   parakeet: "Parakeet v3",
 };
-
-// Electron wraps handler rejections as "Error invoking remote method '…':
-// Error: <message>"; keep only the message the main process wrote.
-function ipcErrorMessage(error) {
-  return String(error?.message || error)
-    .replace(/^Error invoking remote method '[^']*':\s*/i, "")
-    .replace(/^(Uncaught )?Error:\s*/i, "");
-}
-
 
 function svgIcon(paths) {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -151,24 +143,41 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
     return meeting.hasTranscript && ["done", "partial"].includes(meeting.state);
   }
 
-  async function generateSummary(meeting, button, idleLabel) {
+  function errorLine(text) {
+    const message = document.createElement("p");
+    message.className = "meeting-summary-error";
+    message.setAttribute("role", "alert");
+    message.textContent = text;
+    return message;
+  }
+
+  // Runs work on one meeting from a button of its card. The answer is the
+  // meeting as it stands after it.
+  async function runOnMeeting(meeting, button, busyLabel, work) {
     const card = button.closest(".meeting-card");
-    card?.querySelector(".meeting-summary-error")?.remove();
+    const idleLabel = button.textContent;
+    for (const line of card?.querySelectorAll(".meeting-summary-error") || []) line.remove();
     button.disabled = true;
-    button.textContent = "Gerando resumo…";
+    button.textContent = busyLabel;
     try {
-      const updated = await window.localFlow.regenerateMeetingSummary(meeting.id);
+      const updated = await work(meeting.id);
       all = all.map((item) => (item.id === meeting.id ? { ...item, ...updated } : item));
       applyFilter();
     } catch (error) {
       button.disabled = false;
       button.textContent = idleLabel;
-      const message = document.createElement("p");
-      message.className = "meeting-summary-error";
-      message.setAttribute("role", "alert");
-      message.textContent = ipcErrorMessage(error);
-      card?.querySelector(".meeting-summary")?.append(message);
+      card?.querySelector(".meeting-summary")?.append(errorLine(ipcErrorMessage(error)));
     }
+  }
+
+  function generateSummary(meeting, button) {
+    return runOnMeeting(meeting, button, "Gerando resumo…",
+      (id) => window.localFlow.regenerateMeetingSummary(id));
+  }
+
+  function retryTranscription(meeting, button) {
+    return runOnMeeting(meeting, button, "Transcrevendo…",
+      (id) => window.localFlow.retryMeetingTranscription(id));
   }
 
   // Who spoke and when, one row per turn.
@@ -270,9 +279,18 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
         redo.className = "button ghost tiny";
         redo.textContent = "Refazer resumo";
         redo.title = "Gerar o resumo de novo com o modelo atual";
-        redo.addEventListener("click", () => generateSummary(meeting, redo, "Refazer resumo"));
+        redo.addEventListener("click", () => generateSummary(meeting, redo));
         actions.append(redo);
       }
+    }
+    if (meeting.canRetryTranscription) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "button secondary tiny";
+      retry.textContent = "Transcrever de novo";
+      retry.title = "Usa o áudio guardado no disco. A transcrição atual só é trocada por uma melhor.";
+      retry.addEventListener("click", () => retryTranscription(meeting, retry));
+      actions.append(retry);
     }
     const remove = document.createElement("button");
     remove.type = "button";
@@ -344,10 +362,14 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
         generate.type = "button";
         generate.className = "button secondary tiny";
         generate.textContent = "Gerar resumo";
-        generate.addEventListener("click", () => generateSummary(meeting, generate, "Gerar resumo"));
+        generate.addEventListener("click", () => generateSummary(meeting, generate));
         row.append(generate);
       }
       summary.append(row);
+    }
+    // Why it ended without a summary, or why part of it is missing.
+    if (meeting.summaryError || meeting.error) {
+      summary.append(errorLine(meeting.error || meeting.summaryError));
     }
     card.append(summary);
 
@@ -363,7 +385,17 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
       details.addEventListener("toggle", async () => {
         if (!details.open || loaded) return;
         loaded = true;
-        const full = await window.localFlow.getMeeting(meeting.id);
+        let full;
+        try {
+          full = await window.localFlow.getMeeting(meeting.id);
+        } catch (error) {
+          // Left unloaded, so opening it again tries once more.
+          loaded = false;
+          details.querySelector(".meeting-summary-error")?.remove();
+          details.append(errorLine(ipcErrorMessage(error)));
+          return;
+        }
+        details.querySelector(".meeting-summary-error")?.remove();
         const text = renderTurns(transcriptTurns(full));
         const copyTranscript = document.createElement("button");
         copyTranscript.type = "button";
