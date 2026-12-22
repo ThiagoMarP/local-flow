@@ -404,6 +404,12 @@ strong {
   overflow-y: auto;
   scrollbar-gutter: stable;
   mask-image: linear-gradient(transparent, #000 12px);
+  transition: opacity var(--quick);
+}
+
+/* The settings, until the saved ones have been read. */
+.page-body[inert] {
+  opacity: 0.5;
 }
 
 .list-empty {

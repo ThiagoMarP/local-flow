@@ -96,6 +96,7 @@ class FakeElement extends FakeTarget {
     this.style = new FakeStyle();
     this.attributes = new Map();
     this.hidden = false;
+    this.inert = false;
     this.tabIndex = 0;
     this.className = "";
     this.isDisabled = false;
@@ -304,7 +305,7 @@ export function installFakeDom() {
 }
 
 const TOKEN = /<!--[\s\S]*?-->|<(\/?)([\w-]+)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|[^<]+/g;
-const FLAGS = { hidden: "hidden", disabled: "disabled", checked: "checked" };
+const FLAGS = { hidden: "hidden", inert: "inert", disabled: "disabled", checked: "checked" };
 
 // Puts the <body> of the panel's own page in the document. It only reads what
 // that page has: double-quoted attributes and "/>" where nothing goes inside.

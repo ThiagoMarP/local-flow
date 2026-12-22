@@ -32,6 +32,7 @@ const meetingsNavLive = document.querySelector("#meetingsNavLive");
 const meetingsNavTime = document.querySelector("#meetingsNavTime");
 const announcer = document.querySelector("#announcer");
 const appNotice = document.querySelector("#appNotice");
+const settingsBody = document.querySelector("#settingsBody");
 
 // Require sustained energy instead of trusting one peak: a click or automatic
 // gain spike must not send an otherwise empty recording to Whisper and Ollama.
@@ -198,7 +199,7 @@ const pages = createPages({
 const settingsTabs = createTabs({
   tabs: [...document.querySelectorAll(".section-tabs [data-section]")],
   panels: [...document.querySelectorAll(".settings-group")],
-  scroller: document.querySelector("#settingsBody"),
+  scroller: settingsBody,
   onOpen: () => settingsController.closeRevisionPicker(),
 });
 const microphone = createMicrophone({
@@ -910,10 +911,16 @@ async function showUsage() {
 }
 
 async function initialize() {
+  // A model chosen before the saved choice is known would not be kept. The
+  // settings form waits for the same reason: it starts inert in the page.
+  setupController.setDisabled(true);
   try {
-    const runtime = await window.localFlow.inspectRuntime();
+    // Each of these waits for Ollama, so they wait together.
+    const [runtime] = await Promise.all([
+      window.localFlow.inspectRuntime(),
+      setupController.refresh(),
+    ]);
     showNotices(runtime.notices);
-    await setupController.refresh();
     try {
       lastTranscription.show(await window.localFlow.getLastTranscription());
       await historyController.load();
@@ -929,6 +936,7 @@ async function initialize() {
       runtime.settings,
       runtime.revision,
     );
+    settingsBody.inert = false;
     // Settings can restore a profile after the first readiness pass. Apply the
     // model constraints again so an unavailable saved profile is never used.
     applyProfileAvailability(runtime.profiles);

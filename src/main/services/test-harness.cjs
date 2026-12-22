@@ -2,12 +2,12 @@ const { mkdir, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 
 // Runs in the dashboard: opens a page and, inside of it, the tab that holds the
-// element asked for. The selects only exist once the settings have loaded.
+// element asked for. The settings cannot be used until they have been read.
 const SHOW_IN_PAGE = `async (page, selector, block = "center") => {
   document.querySelector(\`.nav-item[data-page="\${page}"]\`)?.click();
   if (!selector) return;
   let target = null;
-  for (let wait = 0; wait < 40 && !target; wait += 1) {
+  for (let wait = 0; wait < 100 && (!target || target.closest("[inert]")); wait += 1) {
     if (wait) await new Promise((resolve) => setTimeout(resolve, 50));
     target = document.querySelector(selector);
   }

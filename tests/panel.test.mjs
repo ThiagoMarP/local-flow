@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { byId } from "./fake-dom.mjs";
+import { byId, deferred } from "./fake-dom.mjs";
 import { dayKey, NOW, openPanel } from "./fake-panel.mjs";
 
 const DAY_MS = 86_400_000;
@@ -22,6 +22,27 @@ test("abre em Início, pronto para gravar, com o modelo em uso na barra", async 
   assert.equal(byId("modelsNavAlert").hidden, true);
   assert.equal(byId("appNotice").hidden, true);
   assert.equal(panel.capsule.state, "idle");
+});
+
+test("enquanto abre, nada que se perderia ao trocar pode ser usado", async (t) => {
+  const history = deferred();
+  const panel = await openPanel(t, {
+    models: ["parakeet", "fast"],
+    answers: { "history:list": () => history.promise },
+  });
+  const useFast = modelRow("fast").querySelector(".model-use");
+  assert.equal(byId("hero").dataset.state, "booting");
+  assert.equal(byId("settingsBody").inert, true);
+  assert.equal(useFast.disabled, true);
+
+  history.resolve([]);
+  await panel.pass(1);
+  assert.equal(text("status"), "Pronto para gravar");
+  assert.equal(byId("settingsBody").inert, false);
+  assert.equal(useFast.disabled, false);
+  await panel.change("soundCuesInput", true);
+  await panel.pass(400);
+  assert.equal(panel.calls("settings:update").at(-1).soundCues, true);
 });
 
 test("sem nenhum modelo, abre em Modelos, e o primeiro que chega libera o ditado", async (t) => {
