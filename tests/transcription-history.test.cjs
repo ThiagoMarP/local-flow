@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { mkdir, mkdtemp, readFile, readdir, rm, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {
@@ -164,6 +164,68 @@ test("remove por id e limpa tudo", async () => {
       ["b"],
     );
     await store.clear();
+    assert.deepEqual(await store.list(), []);
+  });
+});
+
+test("histórico danificado é preservado como cópia antes de recomeçar", async () => {
+  await withStore(async (store) => {
+    const dir = path.dirname(store.filePath);
+    await writeFile(store.filePath, '{"items":[{"text":"valioso"');
+    await store.add({ text: "novo", at: 1 });
+    const copy = (await readdir(dir)).find((name) => name.includes(".invalid-"));
+    assert.match(await readFile(path.join(dir, copy), "utf8"), /valioso/);
+    assert.match(store.notice, /preservado como/);
+    assert.ok(store.notice.includes(copy));
+    assert.deepEqual((await store.list()).map((item) => item.text), ["novo"]);
+  });
+});
+
+test("histórico que não pode ser lido recusa a gravação e fica intacto", async () => {
+  await withStore(async (store) => {
+    await mkdir(store.filePath); // Cannot be read as a file.
+    await assert.rejects(store.add({ text: "novo", at: 1 }));
+    await assert.rejects(store.open(path.join(path.dirname(store.filePath), "legacy.json")));
+    assert.deepEqual(await store.list(), []);
+    assert.deepEqual(await readdir(path.dirname(store.filePath)), ["transcription-history.json"]);
+    // The refused write does not block the next one.
+    await rm(store.filePath, { recursive: true });
+    assert.equal((await store.add({ text: "depois", at: 2 })).text, "depois");
+  });
+});
+
+test("abrir remove temporários com texto e devolve os itens", async () => {
+  await withStore(async (store) => {
+    const dir = path.dirname(store.filePath);
+    const legacy = path.join(dir, "last-transcription.json");
+    await store.add({ text: "um", at: 1 });
+    await writeFile(`${store.filePath}.123.tmp`, "texto antigo");
+    assert.deepEqual((await store.open(legacy)).map((item) => item.text), ["um"]);
+    assert.equal(store.notice, null);
+    assert.deepEqual(await readdir(dir), ["transcription-history.json"]);
+  });
+});
+
+test("abrir recupera o danificado e não reimporta o legado depois", async () => {
+  await withStore(async (store) => {
+    const legacy = path.join(path.dirname(store.filePath), "last-transcription.json");
+    await writeFile(legacy, JSON.stringify({ text: "legado" }));
+    await writeFile(store.filePath, "[]");
+    assert.deepEqual(await store.open(legacy), []);
+    assert.match(store.notice, /começou do zero/);
+    const reopened = new TranscriptionHistoryStore({ filePath: store.filePath });
+    assert.deepEqual(await reopened.open(legacy), []);
+    assert.equal(reopened.notice, null);
+  });
+});
+
+test("limpar apaga também temporários e cópias, mesmo com arquivo danificado", async () => {
+  await withStore(async (store) => {
+    await writeFile(store.filePath, "{quebrado");
+    await writeFile(`${store.filePath}.1.tmp`, "texto");
+    await writeFile(`${store.filePath}.invalid-1`, "texto");
+    assert.equal(await store.clear(), true);
+    assert.deepEqual(await readdir(path.dirname(store.filePath)), ["transcription-history.json"]);
     assert.deepEqual(await store.list(), []);
   });
 });

@@ -1,10 +1,10 @@
-const {
-  mkdir,
-  readFile,
-  rename,
-  writeFile,
-} = require("node:fs/promises");
 const path = require("node:path");
+const {
+  preserveInvalidFile,
+  readJsonObject,
+  removeTempFiles,
+  writeFileAtomic,
+} = require("./atomic-file.cjs");
 const {
   WRITING_PROFILES,
   normalizeReplacements,
@@ -17,7 +17,7 @@ const {
   normalizeModel,
 } = require("./revision-service.cjs");
 
-const SETTINGS_VERSION = 8;
+const SETTINGS_VERSION = 9;
 const ALLOWED_PROFILES = new Set(["fast", "standard", "accurate", "parakeet"]);
 // Parakeet reports per-word timestamps (verbose_json / --json), which meetings
 // need to interleave the two speakers, so it is valid here too.
@@ -203,6 +203,15 @@ function normalizeSettings(value = {}) {
   };
 }
 
+// Until version 8 "Iniciar minimizado" had no effect: starting with Windows was
+// always hidden. Whoever relies on that keeps it now that the switch works.
+function migrateSettings(stored) {
+  if (!(Number(stored.version) >= 9) && stored.launchAtLogin === true) {
+    return { ...stored, startMinimized: true };
+  }
+  return stored;
+}
+
 function publicSettings(settings) {
   return {
     ...settings,
@@ -242,25 +251,51 @@ class SettingsStore {
     this.filePath = filePath;
     this.logger = logger;
     this.value = { ...DEFAULT_SETTINGS };
+    this.pendingWrite = Promise.resolve();
+    // The file exists but could not be read, so its content is unknown and
+    // must not be replaced by the defaults in memory.
+    this.unreadable = false;
+    // Ready-made sentence for the dashboard when opening did not go normally.
+    this.notice = null;
   }
 
+  // Never rejects: with a disk problem the app still opens, on the defaults.
   async load() {
+    await removeTempFiles(this.filePath);
+    let stored;
     try {
-      const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw);
-      this.value = normalizeSettings(parsed);
-      if (parsed.version !== SETTINGS_VERSION) {
-        await this.writeAtomic(this.value);
+      stored = await readJsonObject(this.filePath);
+      if (stored?.invalid) {
+        const copyPath = await preserveInvalidFile(this.filePath);
+        this.notice =
+          "As configurações estavam danificadas e voltaram ao padrão. " +
+          `A cópia antiga ficou guardada em ${path.basename(copyPath)}.`;
+        await this.logger?.warn("settings_recovered", { reason: "invalid" });
       }
     } catch (error) {
-      if (error.code !== "ENOENT") {
-        await this.backupInvalidFile().catch(() => {});
-        await this.logger?.warn("settings_recovered", {
-          reason: error.name,
-        });
-      }
+      this.unreadable = true;
       this.value = { ...DEFAULT_SETTINGS };
-      await this.writeAtomic(this.value);
+      this.notice =
+        "Não foi possível ler as suas configurações, então o Local Flow abriu com o padrão. " +
+        "Nada foi apagado: feche e abra o aplicativo para tentar de novo.";
+      await this.logger?.warn("settings_unreadable", {
+        reason: error.code || error.name,
+      });
+      return this.get();
+    }
+
+    this.unreadable = false;
+    this.value = stored?.value
+      ? normalizeSettings(migrateSettings(stored.value))
+      : { ...DEFAULT_SETTINGS };
+    if (stored?.value?.version !== SETTINGS_VERSION) {
+      // The values in memory are right either way; the next save or the next
+      // start writes them.
+      await this.writeAtomic(this.value).catch((error) =>
+        this.logger?.warn("settings_write_failed", {
+          reason: error.code || error.name,
+        }),
+      );
     }
     return this.get();
   }
@@ -273,31 +308,27 @@ class SettingsStore {
     return publicSettings(this.value);
   }
 
-  async update(patch) {
-    const next = normalizeSettings({ ...this.value, ...patch });
-    await this.writeAtomic(next);
-    this.value = next;
-    return this.get();
+  // One at a time, each on top of the previous result: the dashboard and the
+  // tray can save at the same moment.
+  update(patch) {
+    const task = this.pendingWrite.then(async () => {
+      if (this.unreadable) {
+        throw new Error(
+          "As configurações não puderam ser lidas ao abrir, por isso nada foi salvo. " +
+            "Feche e abra o Local Flow.",
+        );
+      }
+      const next = normalizeSettings({ ...this.value, ...patch });
+      await this.writeAtomic(next);
+      this.value = next;
+      return this.get();
+    });
+    this.pendingWrite = task.catch(() => {});
+    return task;
   }
 
-  async reset() {
-    return this.update({ ...DEFAULT_SETTINGS });
-  }
-
-  async backupInvalidFile() {
-    const backup = `${this.filePath}.invalid-${Date.now()}`;
-    await rename(this.filePath, backup);
-  }
-
-  async writeAtomic(value) {
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    const tempPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(
-      tempPath,
-      `${JSON.stringify(value, null, 2)}\n`,
-      "utf8",
-    );
-    await rename(tempPath, this.filePath);
+  writeAtomic(value) {
+    return writeFileAtomic(this.filePath, `${JSON.stringify(value, null, 2)}\n`);
   }
 }
 
