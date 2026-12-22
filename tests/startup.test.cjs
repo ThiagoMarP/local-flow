@@ -1,9 +1,12 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const {
   handleStartupFailure,
   runOptionalStep,
   shouldStartHidden,
+  windowsAppId,
 } = require("../src/main/startup.cjs");
 
 test("só começa oculto quando o Windows abriu e a opção está ligada", () => {
@@ -24,6 +27,13 @@ test("etapa opcional que falha é registrada e não interrompe a abertura", asyn
     ["startup_step_failed", failure, { step: "async" }],
     ["startup_step_failed", failure, { step: "sync" }],
   ]);
+});
+
+test("a versão de desenvolvimento não toma o lugar do app instalado no menu Iniciar", () => {
+  const builder = fs.readFileSync(path.join(__dirname, "..", "electron-builder.yml"), "utf8");
+  const installed = windowsAppId({ isPackaged: true });
+  assert.equal(installed, builder.match(/^appId: (\S+)/m)[1]);
+  assert.notEqual(windowsAppId({ isPackaged: false }), installed);
 });
 
 function setup(overrides = {}) {

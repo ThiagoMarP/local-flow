@@ -1,6 +1,14 @@
 // Decisions of the app start that main.cjs only wires, kept here so they can be
 // tested without Electron.
 
+// Windows files the Start menu entry and the notifications of an app under this
+// id. Electron adds an "Electron" shortcut to the Start menu when a development
+// run uses notifications: with the installed app's id, that shortcut took its
+// place there and opened an empty Electron instead of the app.
+function windowsAppId({ isPackaged }) {
+  return isPackaged ? "com.localflow.desktop" : "com.localflow.desktop.dev";
+}
+
 // The login item always passes --hidden, so the flag means "started by
 // Windows". A deliberate launch always shows the dashboard.
 function shouldStartHidden(argv, settings) {
@@ -39,4 +47,4 @@ async function handleStartupFailure(error, { app, dialog, logger, windowManager,
   app.exit(1);
 }
 
-module.exports = { handleStartupFailure, runOptionalStep, shouldStartHidden };
+module.exports = { handleStartupFailure, runOptionalStep, shouldStartHidden, windowsAppId };

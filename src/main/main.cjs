@@ -51,7 +51,12 @@ const { ShortcutRegistry } = require("./shortcut-registry.cjs");
 const { ToggleDictationController } = require("./shortcut-controller.cjs");
 const { EscapeShortcut } = require("./escape-shortcut.cjs");
 const { HOTKEY_DISPLAY, createHotkeyTrigger } = require("./hotkey-listener.cjs");
-const { handleStartupFailure, runOptionalStep, shouldStartHidden: startsHidden } = require("./startup.cjs");
+const {
+  handleStartupFailure,
+  runOptionalStep,
+  shouldStartHidden: startsHidden,
+  windowsAppId,
+} = require("./startup.cjs");
 const { WindowsBridge } = require("./windows-bridge.cjs");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
@@ -82,10 +87,7 @@ let activeProfile = "standard";
 if (process.env.LOCAL_FLOW_USER_DATA) {
   app.setPath("userData", path.resolve(process.env.LOCAL_FLOW_USER_DATA));
 }
-// Windows atribui as notificações ao AppUserModelID do app. Sem isto, o build de
-// dev (electron.exe) aparece como "Electron"; declarando o mesmo appId do
-// empacotador, as notificações leem "Local Flow".
-app.setAppUserModelId("com.localflow.desktop");
+app.setAppUserModelId(windowsAppId(app));
 if (
   singleInstanceTestRun ||
   revisionTestRun ||
