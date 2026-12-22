@@ -46,6 +46,65 @@ export function disclosure(text = "") {
   return { node, label };
 }
 
+// Writes only what changed: a live region repeats itself when it is rewritten,
+// even with the same words, and a search loses its marks with the text.
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+// Runs `work` for these buttons, once at a time. Meanwhile they look disabled
+// but keep the focus, which a button really disabled loses at once.
+export async function whileBusy(buttons, work) {
+  if (buttons.some((node) => node.getAttribute("aria-disabled") === "true")) return undefined;
+  for (const node of buttons) node.setAttribute("aria-disabled", "true");
+  try {
+    return await work();
+  } finally {
+    for (const node of buttons) node.removeAttribute("aria-disabled");
+  }
+}
+
+// A key held down and a double click press again, and by then the button can
+// mean something else: "Baixar" is already "Cancelar". Only the first counts.
+export function pressOnce(node) {
+  node.addEventListener("keydown", (event) => {
+    if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
+  });
+  node.addEventListener("click", (event) => {
+    if (event.detail > 1) event.stopImmediatePropagation();
+  }, true);
+}
+
+// Keeps the keyboard on the page when the button under it is disabled or goes
+// away. `shelter` has the focus while there is no button to give it to.
+export function createFocusKeeper(buttons, shelter = null) {
+  const usable = (node) => Boolean(node && !node.disabled && !node.hidden);
+  let lost = null;
+  if (shelter) shelter.tabIndex = -1;
+  return {
+    // Before the buttons change: a disabled one drops the focus at once.
+    hold() {
+      if (buttons.includes(document.activeElement)) lost = document.activeElement;
+    },
+    // After they changed. `next` gets the focus if the button that had it is
+    // gone; without one it goes back to the same button when it can be used
+    // again, and null leaves it on the shelter.
+    release(next = lost) {
+      const focused = document.activeElement;
+      const stayed = buttons.includes(focused) && usable(focused);
+      const movedOn = ![document.body, shelter, ...buttons].includes(focused);
+      if (stayed || movedOn) lost = null;
+      if (!lost) return;
+      if (usable(next)) {
+        lost = null;
+        next.focus();
+      } else {
+        shelter?.focus({ preventScroll: true });
+      }
+    },
+  };
+}
+
 // What a list says when it has nothing to show.
 export function emptyNote(title, detail = "") {
   const node = element("div", "list-empty");

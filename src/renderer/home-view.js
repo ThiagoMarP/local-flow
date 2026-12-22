@@ -1,7 +1,7 @@
 // The top of Início: the logo, what the dictation is doing in plain words and
 // the buttons that make sense now. It only shows; renderer.js decides.
 import { createDictationSteps } from "./dictation-steps.js";
-import { element, syncChildren } from "./dom.js";
+import { createFocusKeeper, element, pressOnce, setText, syncChildren } from "./dom.js";
 import { formatClock, splitStatus } from "./format.js";
 import { createVoiceWave } from "./voice-wave.js";
 
@@ -86,6 +86,8 @@ export function createHomeView({ root = document, onMood, now } = {}) {
     stopMeeting: find("heroMeetingStop"),
     openMeetings: find("heroMeetingOpen"),
   };
+  const focus = createFocusKeeper(Object.values(buttons), hero);
+  Object.values(buttons).forEach(pressOnce);
   const wave = createVoiceWave(waveCanvas);
   const steps = createDictationSteps(now ? { now } : {});
   const stepNodes = new Map();
@@ -93,31 +95,17 @@ export function createHomeView({ root = document, onMood, now } = {}) {
   let rested = false;
   let restTimer;
   let hint = "";
-  let refocus = false;
-
-  function setText(node, text) {
-    // A live region repeats itself when rewritten, even with the same words.
-    if (node.textContent !== text) node.textContent = text;
-  }
 
   function showActions(ids) {
-    const all = Object.values(buttons);
-    const focused = document.activeElement;
-    if (all.includes(focused)) refocus = false;
-    const hadFocus = all.includes(focused);
+    focus.hold();
     for (const [id, node] of Object.entries(buttons)) node.hidden = !ids.includes(id);
     // One main button at a time: starting over is the second choice while the
     // dictation that failed can be tried again.
     buttons.record.classList.toggle("primary", ids[0] === "record");
     buttons.record.classList.toggle("secondary", ids[0] !== "record");
-    if (hadFocus && focused.hidden) refocus = true;
-    if (!refocus || (document.activeElement !== document.body && document.activeElement !== focused)) return;
-    // The button under the keyboard left: go to the one that took its place, as
-    // soon as it can be used.
-    const next = buttons[ids[0]];
-    if (!next || next.disabled) return;
-    refocus = false;
-    next.focus();
+    // The focus follows the main button, but never lands on "Cancelar" by
+    // itself: one Enter too many would throw the dictation away.
+    focus.release(ids[0] === "discard" ? null : buttons[ids[0]] || null);
   }
 
   function showSteps() {
@@ -156,6 +144,8 @@ export function createHomeView({ root = document, onMood, now } = {}) {
 
   return {
     steps,
+    // Before any of its buttons is disabled.
+    keepFocus: focus.hold,
     // Any part of the situation: { state, message, meeting, canRetry, committed }.
     show(next) {
       const before = situation.state;

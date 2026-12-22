@@ -3,7 +3,7 @@
 // never closes one or loses what was running in it.
 import { wireConfirm } from "./confirm-button.js";
 import { wireCopy } from "./copy-button.js";
-import { button, disclosure, element, emptyNote, syncChildren } from "./dom.js";
+import { button, disclosure, element, emptyNote, setText, syncChildren } from "./dom.js";
 import { dayLabel, plural, PROFILE_NAMES, timeLabel } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
@@ -246,8 +246,8 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
         const before = current;
         current = next;
         node.dataset.state = next.state;
-        title.textContent = meetingTitle(next);
-        meta.textContent = describe(next);
+        setText(title, meetingTitle(next));
+        setText(meta, describe(next));
         badge.hidden = !BADGES[next.state];
         badge.textContent = BADGES[next.state] || "";
         remove.disabled = isBusy(next) || Boolean(running);
@@ -257,14 +257,14 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
         const working_ = running || next.state === "processing";
         working.hidden = !working_;
         if (working_) {
-          workingText.textContent = step ? progressText(step) : running || "Transcrevendo e resumindo…";
+          setText(workingText, step ? progressText(step) : running || "Transcrevendo e resumindo…");
           bar.classList.toggle("is-indeterminate", !(step?.parts > 1));
           bar.style.setProperty("--value", String(step?.parts > 1 ? step.part / step.parts : 0));
         }
 
         const trouble = actionError || next.error || next.summaryError || "";
         problem.hidden = Boolean(working_) || (!trouble && !next.canRetryTranscription);
-        problemText.textContent = trouble;
+        setText(problemText, trouble);
         problemText.hidden = !trouble;
         retry.hidden = !next.canRetryTranscription;
 
@@ -274,10 +274,11 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
             ? renderSummary(next.summary)
             : element("p", "meeting-empty-summary", emptySummary(next)));
         }
-        excerpt.textContent = hasSummary ? summaryExcerpt(next.summary) : isBusy(next) || trouble ? "" : emptySummary(next);
+        setText(excerpt, hasSummary ? summaryExcerpt(next.summary) : isBusy(next) || trouble ? "" : emptySummary(next));
         copySummary.hidden = !hasSummary;
         summarize.hidden = !canSummarize(next);
-        summarize.disabled = Boolean(running);
+        // Not disabled: the focus stays on it while the summary is made.
+        summarize.setAttribute("aria-disabled", String(Boolean(running)));
         summarize.querySelector(".button-label").textContent = hasSummary ? "Refazer resumo" : "Gerar resumo";
         summarize.title = hasSummary ? "Gerar o resumo de novo com o modelo atual" : "";
         tools.hidden = copySummary.hidden && summarize.hidden;
@@ -303,8 +304,11 @@ export function createMeetingsController({ listEl, countEl, searchEl }) {
     wireCopy(copySummary, () => current.summary);
     summarize.addEventListener("click", () =>
       run("Gerando o resumo…", (meetingId) => window.localFlow.regenerateMeetingSummary(meetingId)));
-    retry.addEventListener("click", () =>
-      run("Transcrevendo de novo…", (meetingId) => window.localFlow.retryMeetingTranscription(meetingId)));
+    retry.addEventListener("click", () => {
+      run("Transcrevendo de novo…", (meetingId) => window.localFlow.retryMeetingTranscription(meetingId));
+      // The progress took the place of this button.
+      toggle.focus();
+    });
     wireConfirm(remove, "Excluir reunião?", async () => {
       const visible = visibleCards();
       const place = visible.indexOf(card);

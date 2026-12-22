@@ -4,10 +4,12 @@
 // sections, both with data-page. Each page keeps its own scroll.
 export function createPages({ items, pages, onOpen }) {
   let current = "home";
+  const focusTitle = () =>
+    pages.find((page) => !page.hidden)?.querySelector("h1")?.focus({ preventScroll: true });
 
   // Going there with the keyboard or from another page lands on the title, so
   // a screen reader says where it is; a click on the sidebar stays on it.
-  function open(name, { focusTitle = true } = {}) {
+  function open(name, { focusTitle: toTitle = true } = {}) {
     const page = pages.find((section) => section.dataset.page === name);
     if (!page) return false;
     current = name;
@@ -19,7 +21,7 @@ export function createPages({ items, pages, onOpen }) {
     }
     for (const section of pages) section.hidden = section !== page;
     onOpen(name);
-    if (focusTitle) page.querySelector("h1")?.focus({ preventScroll: true });
+    if (toTitle) focusTitle();
     return true;
   }
 
@@ -29,6 +31,8 @@ export function createPages({ items, pages, onOpen }) {
 
   return {
     open,
+    // Where the keyboard goes when what it was on left the page.
+    focusTitle,
     get current() {
       return current;
     },

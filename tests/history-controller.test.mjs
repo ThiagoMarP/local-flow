@@ -120,6 +120,30 @@ test("um ditado novo não fecha o editor nem perde o que foi digitado", async (t
   assert.equal(document.activeElement, input);
 });
 
+test("salvar mantém o foco no botão, e apertar outro enquanto isso não salva de novo", async (t) => {
+  const { rows, edit, click, state, document } = await open(t);
+  const [row] = rows();
+  const answer = deferred();
+  const asked = [];
+  window.localFlow.saveTranscriptionCorrection = (id, text) => {
+    asked.push(text);
+    return answer.promise;
+  };
+  await edit(row, "Manda amanhã.");
+  const [save, saveAndCopy] = row.querySelector(".history-editor-actions").children;
+  save.focus();
+  await click(save);
+  await click(saveAndCopy);
+  assert.deepEqual(asked, ["Manda amanhã."]);
+  assert.equal(save.getAttribute("aria-disabled"), "true");
+  assert.equal(document.activeElement, save);
+  answer.resolve({ ...ITEMS[0], correctedText: "Manda amanhã." });
+  await settle();
+  assert.equal(save.getAttribute("aria-disabled"), null);
+  assert.equal(document.activeElement, save);
+  assert.deepEqual(state.copied, []);
+});
+
 test("corrigir muda o texto da linha e guarda as versões", async (t) => {
   const { rows, edit, click, state } = await open(t);
   const row = rows()[0];
@@ -138,6 +162,19 @@ test("corrigir muda o texto da linha e guarda as versões", async (t) => {
   // Fechar as versões volta ao texto que vale.
   await click(row.querySelector('[title="Ver as versões"]'));
   assert.equal(row.querySelector(".history-text").textContent, "Manda para a Vercel amanhã.");
+});
+
+test("ler a lista de novo não tira o foco da versão escolhida", async (t) => {
+  const { controller, rows, click, document } = await open(t);
+  const [row] = rows();
+  await click(row.querySelector('[title="Ver as versões"]'));
+  const original = row.querySelector(".history-versions").children[1];
+  original.focus();
+  await click(original);
+  await controller.load();
+  assert.equal(document.activeElement, original);
+  assert.equal(original.getAttribute("aria-pressed"), "true");
+  assert.equal(row.querySelector(".history-text").textContent, "manda pra versel hoje");
 });
 
 test("correção recusada diz o motivo e mantém o que foi digitado", async (t) => {
@@ -159,7 +196,7 @@ test("salvar e copiar leva o texto corrigido", async (t) => {
 });
 
 test("corrigir um nome sugere a regra para os próximos ditados", async (t) => {
-  const { rows, edit, click, state } = await open(t, [{ id: "x", text: "Abre o super base agora", at: NOW }]);
+  const { rows, edit, click, state, document } = await open(t, [{ id: "x", text: "Abre o super base agora", at: NOW }]);
   const [row] = rows();
   await edit(row, "Abre o Supabase agora");
   await click(row.querySelector(".history-editor-actions .primary"));
@@ -176,9 +213,12 @@ test("corrigir um nome sugere a regra para os próximos ditados", async (t) => {
   assert.equal(row.querySelector(".history-editor-feedback").textContent, state.ruleError);
   assert.equal(rule.open, true);
   state.ruleError = "";
+  rule.querySelector("button").focus();
   await click(rule.querySelector("button"));
   assert.deepEqual(state.rules, [["super base", "Supabase"]]);
   assert.equal(rule.open, false);
+  // O botão se fechou junto: o foco fica no título, que continua na tela.
+  assert.equal(document.activeElement, rule.querySelector("summary"));
 });
 
 test("Esc fecha o editor só quando não há nada a perder", async (t) => {

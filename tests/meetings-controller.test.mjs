@@ -131,13 +131,16 @@ test("transcrição que não abriu pode ser aberta de novo", async (t) => {
 });
 
 test("reunião que falhou diz o motivo e pode ser transcrita de novo", async (t) => {
-  const { cards, click, controller } = await open(t);
+  const { cards, click, controller, document } = await open(t);
   const card = cards()[1];
   assert.equal(card.querySelector(".badge").textContent, "Não transcrita");
   assert.equal(card.querySelector(".meeting-problem p").textContent, "O modelo não respondeu.");
   const answer = deferred();
   window.localFlow.retryMeetingTranscription = () => answer.promise;
+  card.querySelector(".meeting-problem button").focus();
   await click(card.querySelector(".meeting-problem button"));
+  // O andamento tomou o lugar do botão: o foco sobe para o cartão.
+  assert.equal(document.activeElement, card.querySelector(".meeting-toggle"));
   assert.equal(card.querySelector(".meeting-progress").hidden, false);
   assert.equal(card.querySelector(".meeting-problem").hidden, true);
   assert.equal(card.querySelector(".danger").disabled, true);
@@ -155,17 +158,27 @@ test("reunião que falhou diz o motivo e pode ser transcrita de novo", async (t)
 });
 
 test("resumo que não sai mostra o erro no próprio cartão e mantém o que havia", async (t) => {
-  const { cards, click } = await open(t);
+  const { cards, click, document } = await open(t);
   const [card] = cards();
-  window.localFlow.regenerateMeetingSummary = async () => {
-    throw new Error("Error invoking remote method 'x': Error: O Ollama está fechado.");
+  const answer = deferred();
+  let asked = 0;
+  window.localFlow.regenerateMeetingSummary = () => {
+    asked += 1;
+    return answer.promise;
   };
   const summarize = card.querySelectorAll(".meeting-tools button")[1];
   assert.equal(summarize.textContent, "Refazer resumo");
+  summarize.focus();
   await click(summarize);
+  await click(summarize);
+  assert.equal(asked, 1);
+  assert.equal(summarize.getAttribute("aria-disabled"), "true");
+  assert.equal(document.activeElement, summarize);
+  answer.reject(new Error("Error invoking remote method 'x': Error: O Ollama está fechado."));
+  await settle();
   assert.equal(card.querySelector(".meeting-problem p").textContent, "O Ollama está fechado.");
   assert.equal(card.querySelector(".meeting-title").textContent, "Orçamento do site");
-  assert.equal(summarize.disabled, false);
+  assert.equal(summarize.getAttribute("aria-disabled"), "false");
 });
 
 test("gravando ou processando, a reunião não pode ser excluída", async (t) => {

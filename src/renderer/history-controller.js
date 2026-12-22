@@ -2,7 +2,9 @@
 // dictation or a search never closes an editor or throws away what was typed.
 import { wireConfirm } from "./confirm-button.js";
 import { wireCopy } from "./copy-button.js";
-import { button, disclosure, element, emptyNote, hasSelection, syncChildren } from "./dom.js";
+import {
+  button, disclosure, element, emptyNote, hasSelection, setText, syncChildren, whileBusy,
+} from "./dom.js";
 import { countWords, dayKey, dayLabel, formatNumber, plural, timeLabel } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createListSearch } from "./list-search.js";
@@ -83,10 +85,8 @@ export function createHistoryController({
       feedback.classList.toggle("error", failed);
     };
 
-    async function saveCorrection() {
+    const saveCorrection = () => whileBusy([save, saveAndCopy], async () => {
       const before = currentText(row.item);
-      save.disabled = true;
-      saveAndCopy.disabled = true;
       try {
         const saved = await window.localFlow.saveTranscriptionCorrection(row.item.id, input.value);
         Object.assign(row.item, saved);
@@ -105,11 +105,8 @@ export function createHistoryController({
       } catch (error) {
         say(ipcErrorMessage(error, "Não foi possível salvar a correção."), true);
         return false;
-      } finally {
-        save.disabled = false;
-        saveAndCopy.disabled = false;
       }
-    }
+    });
 
     save.addEventListener("click", saveCorrection);
     saveAndCopy.addEventListener("click", async () => {
@@ -122,18 +119,17 @@ export function createHistoryController({
       }
     });
     close.addEventListener("click", () => row.closeEditor());
-    addRule.addEventListener("click", async () => {
-      addRule.disabled = true;
+    addRule.addEventListener("click", () => whileBusy([addRule], async () => {
       try {
         await addReplacementRule(wrong.value, right.value);
         say("Regra salva. Vale a partir do próximo ditado.");
+        const hadFocus = rule.contains(document.activeElement);
         rule.open = false;
+        if (hadFocus) ruleTitle.node.focus();
       } catch (error) {
         say(error?.message || "Não foi possível salvar a regra.", true);
-      } finally {
-        addRule.disabled = false;
       }
-    });
+    }));
     // Esc leaves the editor, unless it would throw away something typed.
     node.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || input.value !== currentText(row.item)) return;
@@ -169,12 +165,27 @@ export function createHistoryController({
 
     let editor = null;
     let shown = "final";
+    const chipsById = new Map();
+
+    function chipOf({ id, label, title }) {
+      let chip = chipsById.get(id);
+      if (!chip) {
+        chip = button({ label, title, className: "chip" });
+        chip.dataset.version = id;
+        chip.addEventListener("click", () => {
+          showVersion(id);
+          measure([row]);
+        });
+        chipsById.set(id, chip);
+      }
+      return chip;
+    }
 
     function showVersion(id) {
       const versions = versionsOf(row.item);
       const version = versions.find((item) => item.id === id) || versions[0];
       shown = version.id;
-      if (text.textContent !== version.text) text.textContent = version.text;
+      setText(text, version.text);
       node.dataset.version = shown;
       for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.version === shown));
     }
@@ -195,16 +206,7 @@ export function createHistoryController({
         time.textContent = timeLabel(item.at);
         const versions = versionsOf(item);
         versionsButton.hidden = versions.length < 2;
-        syncChildren(chips, []);
-        for (const version of versions) {
-          const chip = button({ label: version.label, title: version.title, className: "chip" });
-          chip.dataset.version = version.id;
-          chip.addEventListener("click", () => {
-            showVersion(version.id);
-            measure([row]);
-          });
-          chips.append(chip);
-        }
+        syncChildren(chips, versions.map(chipOf));
         if (versions.length < 2) openVersions(false);
         else showVersion(shown);
       },
@@ -337,6 +339,8 @@ export function createHistoryController({
       // A dictation can have ended meanwhile: read again instead of assuming.
       await load();
       onRemoved?.(items);
+      // With nothing left to erase, the button cannot keep the focus.
+      if (document.activeElement === document.body) list.closest(".page")?.querySelector("h1").focus();
     });
   // The width decides where the lines break. Not there in the tests.
   let width = 0;

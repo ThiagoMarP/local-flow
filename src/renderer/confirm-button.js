@@ -1,7 +1,10 @@
+import { pressOnce } from "./dom.js";
+
 const ARMED_MS = 4000;
 
-// A button that destroys something asks once, on itself, before doing it. The
-// question goes away alone. `question` is a text or a function that returns it.
+// A button that destroys something asks once, on itself, before doing it, and a
+// double click is not an answer. The question goes away alone. `question` is a
+// text or a function that returns it.
 export function wireConfirm(button, question, onConfirm) {
   const label = button.querySelector(".button-label");
   const idle = { label: label.textContent, title: button.title, name: button.getAttribute("aria-label") };
@@ -27,6 +30,7 @@ export function wireConfirm(button, question, onConfirm) {
     button.classList.remove("is-armed");
   }
 
+  pressOnce(button);
   button.addEventListener("click", async (event) => {
     event.stopPropagation();
     if (running) return;

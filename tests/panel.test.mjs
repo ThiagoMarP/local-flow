@@ -7,6 +7,7 @@ const DAY_MS = 86_400_000;
 const text = (id) => byId(id).textContent;
 const openPage = () =>
   document.querySelectorAll(".page").filter((page) => !page.hidden).map((page) => page.dataset.page).join();
+const pageTitle = (page) => document.querySelector(`.page[data-page="${page}"] h1`);
 const navItem = (page) => document.querySelector(`.nav-item[data-page="${page}"]`);
 const modelRow = (profile) => document.querySelector(`.model-item[data-profile="${profile}"]`);
 
@@ -84,8 +85,11 @@ test("o que foi recuperado ao abrir aparece e pode ser dispensado", async (t) =>
   const panel = await openPanel(t, { notices: ["O histórico estava danificado.", "Nada foi apagado."] });
   assert.equal(byId("appNotice").hidden, false);
   assert.match(text("appNotice"), /O histórico estava danificado. Nada foi apagado./);
-  await panel.click(byId("appNotice").querySelector("button"));
+  const dismiss = byId("appNotice").querySelector("button");
+  dismiss.focus();
+  await panel.click(dismiss);
   assert.equal(byId("appNotice").hidden, true);
+  assert.equal(document.activeElement, pageTitle("home"));
 });
 
 test("falha ao abrir aparece na tela", async (t) => {
@@ -213,6 +217,18 @@ test("excluir ou corrigir a última transcrição chega ao cartão de Início", 
   await panel.click(first.querySelector(".danger"));
   await panel.click(first.querySelector(".danger"));
   assert.equal(text("lastMessageText"), "Texto velho");
+});
+
+test("limpar o histórico leva o foco ao título, porque o botão não serve mais", async (t) => {
+  const panel = await openPanel(t, { history: [{ id: "a", text: "Um texto", at: NOW }] });
+  await panel.click(navItem("history"));
+  const clear = byId("historyClearButton");
+  clear.focus();
+  await panel.click(clear);
+  assert.equal(document.activeElement, clear);
+  await panel.click(clear);
+  assert.equal(clear.disabled, true);
+  assert.equal(document.activeElement, pageTitle("history"));
 });
 
 test("durante a reunião, Início mostra a reunião e o ditado espera", async (t) => {

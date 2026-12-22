@@ -101,6 +101,15 @@ test("parar salva, libera o ditado e o relógio para", async (t) => {
   assert.equal(seen.ticks.length, ticks);
 });
 
+test("o foco passa de Iniciar para Parar, e volta", async (t) => {
+  const { order, startButton, stopButton } = open(t);
+  startButton.focus();
+  await order("start");
+  assert.equal(document.activeElement, stopButton);
+  await order("stop");
+  assert.equal(document.activeElement, startButton);
+});
+
 test("parar que chega com o microfone ainda abrindo espera a gravação começar", async (t) => {
   const { controls, api, recorder } = open(t);
   const opening = deferred();

@@ -575,6 +575,7 @@ strong {
 }
 
 .button:disabled,
+.button[aria-disabled="true"],
 .icon-button:disabled {
   border-color: var(--line);
   background: rgba(22, 31, 64, 0.5);
@@ -586,6 +587,11 @@ strong {
 .icon-button:disabled {
   border-color: transparent;
   background: transparent;
+}
+
+/* Busy with its own work: it keeps the focus and answers to nothing. */
+.button[aria-disabled="true"] {
+  pointer-events: none;
 }
 
 .icon-button {

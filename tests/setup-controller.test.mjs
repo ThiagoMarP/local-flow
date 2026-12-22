@@ -164,6 +164,24 @@ test("usar um modelo não perde o foco quando o botão some", async () => {
   assert.equal(document.activeElement, row(0).main);
 });
 
+test("um ditado trava as linhas, e depois o foco volta ao botão que o tinha", async () => {
+  const { row, controller, document } = await setup();
+  row(0).main.focus();
+  controller.setDisabled(true);
+  assert.equal(row(0).main.disabled, true);
+  controller.setDisabled(false);
+  assert.equal(document.activeElement, row(0).main);
+});
+
+test("clique duplo em Baixar não cancela o download que começou", async () => {
+  const { row, Event } = await setup();
+  let cancelled = 0;
+  window.localFlow.cancelModelDownload = () => { cancelled += 1; };
+  for (const detail of [1, 2]) row(0).main.dispatchEvent(new Event("click", { bubbles: true, detail }));
+  assert.equal(row(0).main.textContent, "Cancelar");
+  assert.equal(cancelled, 0);
+});
+
 test("na primeira vez o aviso do mecanismo vira o convite para baixar", async () => {
   assert.equal(engineMessage({ whisperReady: true, parakeetReady: true, installed: 0 }),
     "Falta só baixar um modelo para começar");

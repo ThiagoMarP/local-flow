@@ -1,6 +1,7 @@
 // Recording a meeting from the panel: the strip on top of Reuniões, the orders
 // that come from the main process and what the rest of the panel needs to know
 // about them. meeting-recorder.js does the capture itself.
+import { createFocusKeeper, pressOnce, setText } from "./dom.js";
 import { formatClock, splitStatus } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import * as meetingRecorder from "./meeting-recorder.js";
@@ -34,12 +35,15 @@ export function createMeetingControls({
   let toggling = false;
   let ticking;
   let commands = Promise.resolve();
+  const focus = createFocusKeeper([startButton, stopButton], startButton.closest(".meeting-recorder"));
+  [startButton, stopButton].forEach(pressOnce);
 
   function refresh() {
     const { title, detail: rest } = splitStatus(message);
-    if (status.textContent !== title) status.textContent = title;
-    if (detail.textContent !== rest) detail.textContent = rest;
+    setText(status, title);
+    setText(detail, rest);
     const recording = HOLDS_AUDIO.has(phase);
+    focus.hold();
     startButton.disabled = toggling || !modelReady || isDictating() ||
       !["idle", "processing", "error"].includes(phase);
     stopButton.disabled = toggling || phase !== "recording";
@@ -49,6 +53,7 @@ export function createMeetingControls({
     settingsLink.hidden = recording;
     // Saved: the detail takes this line, and the page does not move.
     models.hidden = phase === "processing";
+    focus.release(recording ? stopButton : startButton);
   }
 
   function show(nextPhase, nextMessage) {

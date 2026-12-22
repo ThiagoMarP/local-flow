@@ -100,17 +100,22 @@ test("o repouso de um ditado não apaga o que começou depois dele", (t) => {
 
 test("o foco segue para o botão que tomou o lugar do anterior", (t) => {
   const { document, home, enable } = open(t);
+  const focused = () => document.activeElement.id;
   enable("recordButton");
   home.show({ state: "idle", message: "Pronto para gravar." });
   byId("recordButton").focus();
   // O botão de parar só pode ser usado quando o microfone abre.
   home.show({ state: "requesting", message: "Abrindo…" });
+  assert.equal(focused(), "hero");
   enable("stopButton");
   home.show({ state: "recording", message: "Ouvindo…" });
-  assert.equal(document.activeElement, byId("stopButton"));
+  assert.equal(focused(), "stopButton");
+  // Cancelar não ganha o foco sozinho: um Enter a mais jogaria o ditado fora.
   enable("discardRecordingButton");
   home.show({ state: "processing", message: "Transcrevendo…" });
-  assert.equal(document.activeElement, byId("discardRecordingButton"));
+  assert.equal(focused(), "hero");
+  home.show({ state: "success", message: "Texto enviado." });
+  assert.equal(focused(), "recordButton");
 });
 
 test("quem está em outro lugar da página não perde o foco", (t) => {

@@ -7,9 +7,11 @@ class FakeEvent {
     Object.assign(this, init, { type, bubbles });
     this.defaultPrevented = false;
     this.propagationStopped = false;
+    this.immediatelyStopped = false;
   }
   preventDefault() { this.defaultPrevented = true; }
   stopPropagation() { this.propagationStopped = true; }
+  stopImmediatePropagation() { this.propagationStopped = this.immediatelyStopped = true; }
 }
 
 class FakeTarget {
@@ -22,19 +24,17 @@ class FakeTarget {
     event.target ??= this;
     const path = [];
     for (let node = this; node; node = node.parentNode) path.push(node);
-    const run = (node, capture) => {
+    // Down to the target and, for an event that bubbles, back up.
+    const route = [
+      ...path.toReversed().map((node) => [node, true]),
+      ...(event.bubbles ? path : [this]).map((node) => [node, false]),
+    ];
+    for (const [node, capture] of route) {
+      if (event.propagationStopped) break;
       for (const item of [...node.listeners]) {
-        if (item.type === event.type && (node === event.target || item.capture === capture)) {
-          item.handler(event);
-        }
-      }
-    };
-    for (const node of path.slice(1).reverse()) run(node, true);
-    run(this, false);
-    if (event.bubbles) {
-      for (const node of path.slice(1)) {
-        if (event.propagationStopped) break;
-        run(node, false);
+        if (item.type !== event.type || item.capture !== capture) continue;
+        item.handler(event);
+        if (event.immediatelyStopped) break;
       }
     }
     return !event.defaultPrevented;
@@ -108,6 +108,11 @@ class FakeElement extends FakeTarget {
       remove: (name) => { this.className = names().filter((item) => item !== name).join(" "); },
       toggle: (name, on = !names().includes(name)) => this.classList[on ? "add" : "remove"](name),
     };
+    // A test that expected another node prints both of them. With these in, that
+    // was the whole page, and one failure took more than a minute.
+    for (const key of ["listeners", "ownerDocument", "parentNode", "childNodes", "style", "rect", "classList"]) {
+      Object.defineProperty(this, key, { enumerable: false });
+    }
   }
   get id() { return this.attributes.get("id") || ""; }
   set id(value) { this.attributes.set("id", String(value)); }

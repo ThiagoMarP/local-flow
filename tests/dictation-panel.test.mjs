@@ -485,6 +485,37 @@ test("sem espaço para o microfone de uma reunião e o ditado: a nova tentativa 
   assert.equal(text("lastMessageText"), "Agora foi");
 });
 
+// ----- Pelo teclado -----
+
+// Um botão desativado perde o foco na hora: sem alguém cuidando disso, quem dita
+// pelo teclado volta ao começo da página a cada ditado.
+test("o foco acompanha o ditado, e Cancelar nunca o ganha sozinho", async (t) => {
+  let answer = deferred();
+  const panel = await openPanel(t, { answers: { "transcription:run": () => answer.promise } });
+  const focused = () => document.activeElement.id;
+  byId("recordButton").focus();
+  await record(panel);
+  assert.equal(focused(), "stopButton");
+  await stop(panel);
+  assert.equal(byId("discardRecordingButton").hidden, false);
+  assert.equal(focused(), "hero");
+  answer.reject(new Error("O Parakeet não respondeu."));
+  await panel.pass(50);
+  assert.equal(focused(), "retryButton");
+
+  answer = deferred();
+  await panel.click("retryButton");
+  assert.equal(focused(), "hero");
+  answer.resolve({ text: "Agora foi", autoPasted: true });
+  await panel.pass(50);
+  assert.equal(focused(), "recordButton");
+
+  await record(panel);
+  byId("discardRecordingButton").focus();
+  await panel.click("discardRecordingButton");
+  assert.equal(focused(), "recordButton");
+});
+
 // ----- As etapas na tela -----
 
 test("as etapas do ditado acompanham o que main informa", async (t) => {

@@ -261,7 +261,9 @@ function publishUiState(overrides = {}) {
   window.localFlow.updateUiState(payload);
 }
 
+// Always followed by home.show(), which finds the focus a button to be on.
 function syncButtons() {
+  home.keepFocus();
   const canStart = RESTING_STATES.includes(state) && canTranscribe && !meetingControls.blocksDictation;
   recordButton.disabled = !canStart;
   retryButton.disabled = !canStart;
@@ -277,7 +279,6 @@ function setStatus(nextState, message, forCapsule = null) {
   settingsController.setDisabled(busy);
   setupController.setDisabled(busy);
   meetingControls.refresh();
-  // Before the page changes: it moves the focus to a button that can be used.
   syncButtons();
   home.show({ state, message, canRetry: Boolean(failedSpeech), committed: deliveryCommitted });
   publishUiState();
@@ -904,6 +905,7 @@ function showNotices(notices) {
 }
 document.querySelector("#appNotice button").addEventListener("click", () => {
   appNotice.hidden = true;
+  pages.focusTitle();
 });
 
 // ----- Opening -----

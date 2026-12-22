@@ -1,4 +1,4 @@
-import { icon } from "./dom.js";
+import { createFocusKeeper, icon } from "./dom.js";
 
 const TYPEAHEAD_RESET_MS = 500;
 const MENU_MAX_HEIGHT = 280;
@@ -97,7 +97,7 @@ export function createSelectPickers(selects) {
     let activeIndex = -1;
     let search = "";
     let searchTimer;
-    let refocusWhenEnabled = false;
+    const focus = createFocusKeeper([trigger]);
 
     function clearSearch() {
       window.clearTimeout(searchTimer);
@@ -201,15 +201,11 @@ export function createSelectPickers(selects) {
       current.textContent = selected
         ? `${selected.textContent.trim()}${note ? ` (${note})` : ""}`
         : "Selecione";
-      if (select.disabled && document.activeElement === trigger) refocusWhenEnabled = true;
+      // A dictation locks some fields for a moment: the focus comes back.
+      focus.hold();
       trigger.disabled = select.disabled;
       if (active === picker && select.disabled) closeActive();
-      // A dictation locks some fields for a moment. Give the focus back unless
-      // the person has moved on to something else.
-      if (!select.disabled && refocusWhenEnabled) {
-        refocusWhenEnabled = false;
-        if (!document.activeElement || document.activeElement === document.body) trigger.focus();
-      }
+      focus.release();
 
       const activeValue = nodes[activeIndex]?.dataset.value;
       menu.replaceChildren();

@@ -3,16 +3,69 @@ import test from "node:test";
 import { deferred, installFakeDom, settle } from "./fake-dom.mjs";
 import { wireConfirm } from "../src/renderer/confirm-button.js";
 import { wireCopy } from "../src/renderer/copy-button.js";
-import { button, element } from "../src/renderer/dom.js";
+import { button, createFocusKeeper, element, pressOnce } from "../src/renderer/dom.js";
 
 function open(t, options) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  installFakeDom();
+  const { press, Event } = installFakeDom();
   const node = button(options);
   document.body.append(node);
   const icon = () => node.querySelector("use").getAttribute("href");
-  return { node, icon, async click() { node.click(); await settle(); } };
+  return {
+    node, icon,
+    hold: (key) => press(node, key, { repeat: true }),
+    async click(count = 1) {
+      node.dispatchEvent(new Event("click", { bubbles: true, detail: count }));
+      await settle();
+    },
+  };
 }
+
+// ----- Apertar -----
+
+test("tecla presa e clique duplo valem por um", async (t) => {
+  const { node, click, hold } = open(t, { label: "Baixar" });
+  let pressed = 0;
+  node.addEventListener("click", () => { pressed += 1; });
+  pressOnce(node);
+  await click(1);
+  await click(2);
+  assert.equal(pressed, 1);
+  // O navegador clica sozinho enquanto o Enter está preso, se ninguém impede.
+  assert.equal(hold("Enter").defaultPrevented, true);
+  assert.equal(hold(" ").defaultPrevented, true);
+  assert.equal(hold("Tab").defaultPrevented, false);
+});
+
+test("o foco espera no abrigo e volta quando há um botão", (t) => {
+  open(t, { label: "Outro lugar" });
+  const [first, second, shelter] = [button({ label: "Iniciar" }), button({ label: "Parar" }), element("section")];
+  document.body.append(shelter, first, second);
+  const focus = createFocusKeeper([first, second], shelter);
+  const change = (work, next) => { focus.hold(); work(); focus.release(next); };
+
+  first.focus();
+  change(() => { second.disabled = true; }, second);
+  assert.equal(document.activeElement, first, "o botão dele não saiu");
+  change(() => { first.disabled = true; }, second);
+  assert.equal(document.activeElement, shelter, "nenhum serve ainda");
+  change(() => { second.disabled = false; }, second);
+  assert.equal(document.activeElement, second);
+
+  // Sem dizer para onde, volta para o mesmo.
+  change(() => { second.disabled = true; });
+  change(() => { first.disabled = false; });
+  assert.equal(document.activeElement, shelter);
+  change(() => { second.disabled = false; });
+  assert.equal(document.activeElement, second);
+
+  // Quem foi para outro lugar enquanto isso fica onde está.
+  change(() => { second.disabled = true; });
+  const elsewhere = document.body.children[0];
+  elsewhere.focus();
+  change(() => { second.disabled = false; });
+  assert.equal(document.activeElement, elsewhere);
+});
 
 // ----- Copiar -----
 
@@ -67,6 +120,18 @@ test("o que apaga pergunta uma vez, e a pergunta some sozinha", async (t) => {
   await click();
   assert.equal(done, 1);
   assert.equal(node.textContent, "Limpar histórico");
+});
+
+test("clique duplo no que apaga só pergunta", async (t) => {
+  const { node, click } = open(t, { label: "Excluir" });
+  let removed = 0;
+  wireConfirm(node, "Excluir?", async () => { removed += 1; });
+  await click(1);
+  await click(2);
+  assert.equal(node.textContent, "Excluir?");
+  assert.equal(removed, 0);
+  await click(1);
+  assert.equal(removed, 1);
 });
 
 test("enquanto apaga, outro clique não apaga de novo", async (t) => {

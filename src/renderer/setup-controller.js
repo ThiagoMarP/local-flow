@@ -1,3 +1,4 @@
+import { createFocusKeeper, element, pressOnce, setText } from "./dom.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 
 const GIGABYTE = 1024 * 1024 * 1024;
@@ -86,21 +87,13 @@ export function createSetupController({
   const lastModels = new Map();
   const engineLabel = whisperEngineStatus.querySelector("span:last-child");
 
-  function element(tag, className) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    return node;
-  }
-
   function ensureItem(model) {
     const existing = items.get(model.profile);
     if (existing) return existing;
-    const li = document.createElement("li");
-    li.className = "model-item";
+    const li = element("li", "model-item");
     li.dataset.profile = model.profile;
     const info = element("div", "model-info");
-    const name = element("strong");
-    name.textContent = model.name;
+    const name = element("strong", "", model.name);
     const meta = element("small", "model-meta");
     const note = element("p", "field-note");
     note.hidden = true;
@@ -123,14 +116,15 @@ export function createSetupController({
         download(model.profile);
       }
     });
-    const useButton = element("button", "button secondary model-use");
+    pressOnce(button);
+    const useButton = element("button", "button secondary model-use", "Usar este");
     useButton.type = "button";
-    useButton.textContent = "Usar este";
     useButton.addEventListener("click", () => onUseModel?.(model.profile));
     action.append(progress, button, useButton);
     li.append(info, action);
     modelList.append(li);
-    const entry = { li, meta, note, button, useButton, progress, bar };
+    const focus = createFocusKeeper([button, useButton]);
+    const entry = { li, meta, note, button, useButton, progress, bar, focus };
     items.set(model.profile, entry);
     showProgress(entry, 0);
     return entry;
@@ -182,14 +176,15 @@ export function createSetupController({
       showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
     }
     else showNote(entry, "info", "");
-    entry.button.textContent = actions.main.label;
+    entry.focus.hold();
+    setText(entry.button, actions.main.label);
     entry.button.dataset.role = actions.main.role;
     entry.button.disabled = actions.main.disabled;
-    // "Usar este" leaves the row it was pressed on; the focus stays there.
-    const loseFocus = !actions.use && document.activeElement === entry.useButton;
     entry.useButton.hidden = !actions.use;
     entry.useButton.disabled = actions.use ? actions.use.disabled : true;
-    if (loseFocus) entry.button.focus();
+    // "Usar este" leaves the row it was pressed on, and a dictation locks both
+    // for a moment: the focus stays on the row.
+    entry.focus.release(actions.use ? undefined : entry.button);
   }
 
   function renderAll() {
