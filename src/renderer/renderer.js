@@ -2,7 +2,7 @@
 // connects the parts of the page; each part draws itself in its own module.
 import { joinAndEncode } from "./audio.js";
 import { describeDelivery } from "./delivery.js";
-import { PROFILE_NAMES, formatClock, plural } from "./format.js";
+import { PROFILE_NAMES, dayKey, formatClock, plural } from "./format.js";
 import { createHistoryController } from "./history-controller.js";
 import { createHomeView } from "./home-view.js";
 import { ipcErrorMessage } from "./ipc-error.js";
@@ -23,6 +23,7 @@ const recordButton = document.querySelector("#recordButton");
 const stopButton = document.querySelector("#stopButton");
 const retryButton = document.querySelector("#retryButton");
 const discardRecordingButton = document.querySelector("#discardRecordingButton");
+const heroMeetingStop = document.querySelector("#heroMeetingStop");
 const profileSelect = document.querySelector("#profileSelect");
 const meetingProfileSelect = document.querySelector("#meetingProfileSelect");
 const meetingSummaryModelSelect = document.querySelector("#meetingSummaryModelSelect");
@@ -43,6 +44,7 @@ const ESC_HINT_KEY = "localFlow.escHintsShown";
 const ESC_HINT_RECORDINGS = 20;
 const RESTING_STATES = ["idle", "success", "error"];
 const CANCELLABLE_STATES = ["requesting", "recording", "processing", "revising"];
+const DAY_CHECK_MS = 60_000;
 
 let state = "booting";
 // The whole sentence. The page splits it in a title and a detail.
@@ -210,6 +212,7 @@ const settingsTabs = createTabs({
 const microphone = createMicrophone({
   onFrame: handleCaptureFrame,
   onLost: handleMicrophoneLost,
+  onUnused: () => home.setKeysPressed(false),
 });
 
 // Always written again: the same sentence twice is news twice.
@@ -276,6 +279,7 @@ function syncButtons() {
   recordButton.disabled = !canStart;
   retryButton.disabled = !canStart;
   stopButton.disabled = state !== "recording";
+  heroMeetingStop.disabled = !meetingControls.canStop;
   discardRecordingButton.disabled = deliveryCommitted || !CANCELLABLE_STATES.includes(state);
 }
 
@@ -583,7 +587,7 @@ async function stopAndTranscribe(source = recordingSource) {
     });
     return;
   }
-  await transcribeSpeech({ wav, speechMs }, { source, generation, runId });
+  await transcribeSpeech({ wav, speechMs, microphoneLost }, { source, generation, runId });
 }
 
 function showSteps(speechMs) {
@@ -594,7 +598,7 @@ function showSteps(speechMs) {
 async function transcribeSpeech(speech, { source, generation, runId }) {
   const isStale = () => generation !== dictationGeneration || runId !== activeRunId;
   try {
-    setStatus("processing", microphoneLost
+    setStatus("processing", speech.microphoneLost
       ? "O microfone desconectou. Transcrevendo o que foi gravado…"
       : "Transcrevendo localmente…");
     transcriptionStarted = true;
@@ -614,7 +618,7 @@ async function transcribeSpeech(speech, { source, generation, runId }) {
     }, [
       delivery.note,
       result.revision?.fallback && "Revisão não aplicada; texto original mantido.",
-      microphoneLost && "O microfone desconectou no meio; confira o final.",
+      speech.microphoneLost && "O microfone desconectou no meio; confira o final.",
     ].filter(Boolean).join(" "));
     historyController.load().catch(() => {});
     showUsage().catch(() => {});
@@ -685,8 +689,6 @@ window.localFlow.onTranscriptionProgress((progress) => {
           ? "Aplicando limpeza leve…"
           : "Revisando com o Ollama local…",
     );
-  } else if (progress.stage === "transcribing" && state !== "revising") {
-    setStatus("processing", "Transcrevendo localmente…");
   }
 });
 
@@ -816,10 +818,12 @@ function applyProfileAvailability(profiles) {
   if (!profiles) return;
   availableProfiles = profiles;
   availableProfileCount = settingsController.applyProfileAvailability(profiles);
-  modelsNavAlert.hidden = canTranscribe && availableProfileCount > 0;
+  modelsNavAlert.hidden = availableProfileCount > 0;
   if (availableProfileCount > 0 && state === "setup-required") {
     setStatus("idle", "Pronto para gravar.");
   }
+  // Until the settings are read, the selects show models nobody chose.
+  if (!settingsController.get()) return;
   showActiveModel();
   syncMeetingModel();
 }
@@ -871,6 +875,27 @@ meetingProfileSelect.addEventListener("change", syncMeetingModel);
 meetingSummaryModelSelect.addEventListener("change", syncMeetingModel);
 window.localFlow.onMeetingProgress((update) => meetingsController.showProgress(update));
 
+// ----- The day -----
+
+// The app stays in the tray for days: "Hoje" becomes "Ontem" and the week moves
+// on, even without a dictation.
+let today = dayKey(Date.now());
+
+function followTheDay() {
+  const day = dayKey(Date.now());
+  if (day === today) return;
+  today = day;
+  lastTranscription.refreshDay();
+  historyController.refreshDay();
+  meetingsController.refresh().catch(() => {});
+  showUsage().catch(() => {});
+}
+window.setInterval(followTheDay, DAY_CHECK_MS);
+// The timers stop while the computer sleeps.
+window.localFlow.onWindowState(({ visible }) => {
+  if (visible) followTheDay();
+});
+
 // ----- Getting around -----
 
 function openMeetingSettings() {
@@ -881,11 +906,11 @@ function openMeetingSettings() {
 for (const [selector, action] of [
   ["#activeModelButton", () => pages.open("models")],
   ["#heroSetupButton", () => pages.open("models")],
-  ["#heroMeetingStop", () => meetingControls.toggle("stop")],
   ["#heroMeetingOpen", () => pages.open("meetings")],
   ["#meetingSettingsLink", openMeetingSettings],
   ["#meetingModelLink", openMeetingSettings],
 ]) document.querySelector(selector).addEventListener("click", action);
+heroMeetingStop.addEventListener("click", () => meetingControls.toggle("stop"));
 
 // Ctrl+1..5, Ctrl+, and Ctrl+F inside the dashboard.
 window.addEventListener("keydown", (event) => {

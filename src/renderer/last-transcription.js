@@ -8,13 +8,26 @@ const FEEDBACK_MS = 1800;
 
 export function createLastTranscription({ card, text, meta, copyButton, originalButton }) {
   let record = null;
-  let resting = EMPTY;
+  let note = "";
   let timer;
 
-  function flash(message) {
-    meta.textContent = message;
+  function showMeta() {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => { meta.textContent = resting; }, FEEDBACK_MS);
+    meta.textContent = record
+      ? [
+          record.at && `${dayLabel(record.at)}, ${timeLabel(record.at)}`,
+          plural(countWords(text.textContent), "palavra", "palavras"),
+          note,
+        ].filter(Boolean).join(" · ")
+      : EMPTY;
+    // The line is cut on a narrow window.
+    meta.title = meta.textContent;
+  }
+
+  function flash(message) {
+    window.clearTimeout(timer);
+    meta.textContent = message;
+    timer = window.setTimeout(showMeta, FEEDBACK_MS);
   }
 
   const copy = wireCopy(copyButton, () => text.textContent, {
@@ -36,25 +49,18 @@ export function createLastTranscription({ card, text, meta, copyButton, original
     get id() {
       return record?.id || null;
     },
-    // `note` says what happened to the text of a dictation that just ended.
-    show(next, note = "") {
-      window.clearTimeout(timer);
+    // `news` says what happened to the text of a dictation that just ended.
+    show(next, news = "") {
       record = next?.text ? next : null;
+      note = news;
       card.classList.toggle("is-empty", !record);
       text.textContent = record ? record.correctedText || record.text : "";
       text.scrollTop = 0;
       copyButton.disabled = !record;
       originalButton.hidden = !record?.originalText || record.originalText === record.text;
-      resting = record
-        ? [
-            record.at && `${dayLabel(record.at)}, ${timeLabel(record.at)}`,
-            plural(countWords(text.textContent), "palavra", "palavras"),
-            note,
-          ].filter(Boolean).join(" · ")
-        : EMPTY;
-      meta.textContent = resting;
-      // The line is cut on a narrow window.
-      meta.title = resting;
+      showMeta();
     },
+    // "Hoje" becomes "Ontem" while the app stays open.
+    refreshDay: showMeta,
   };
 }

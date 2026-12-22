@@ -307,7 +307,6 @@ export function createHistoryController({
       entry = { node, title, totals, rowList };
       groups.set(day, entry);
     }
-    // "Hoje" becomes "Ontem" while the app stays open.
     entry.title.textContent = dayLabel(dayItems[0].at);
     const words = dayItems.reduce((sum, item) => sum + countWords(currentText(item)), 0);
     entry.totals.textContent =
@@ -378,7 +377,8 @@ export function createHistoryController({
 
   return {
     load,
-    measure,
+    // "Hoje" becomes "Ontem" while the app stays open.
+    refreshDay: render,
     // Goes to one day ("2026-12-22"), leaving any search behind.
     reveal(day) {
       if (search.active) {

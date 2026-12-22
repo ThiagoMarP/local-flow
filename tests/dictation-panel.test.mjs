@@ -295,12 +295,16 @@ test("a fala que chega logo após parar entra no ditado", async (t) => {
 });
 
 test("microfone removido no meio transcreve o que já foi dito e avisa", async (t) => {
-  const panel = await openPanel(t, {
-    answers: { "transcription:run": () => ({ text: "Metade", autoPasted: true }) },
-  });
+  const answer = deferred();
+  const panel = await openPanel(t, { answers: { "transcription:run": () => answer.promise } });
   await record(panel);
   panel.tracks.at(-1).onended();
   await panel.pass(100);
+  await panel.send("transcription:progress", { stage: "transcribing", runId: runs(panel)[0].runId });
+  assert.equal(text("status"), "O microfone desconectou");
+  assert.equal(text("statusDetail"), "Transcrevendo o que foi gravado…");
+  answer.resolve({ text: "Metade", autoPasted: true });
+  await panel.pass(50);
   assert.equal(byId("hero").dataset.state, "success");
   assert.equal(runs(panel).length, 1);
   assert.equal(text("lastMessageText"), "Metade");
@@ -362,6 +366,14 @@ test("as teclas acendem ao apertar e apagam quando nada começa", async (t) => {
   await panel.send("dictation:command", { action: "release" });
   assert.equal(pressed(), false);
   assert.equal(panel.tracks[0].stopped, true);
+
+  // Mesmo que ninguém avise que as teclas subiram: acesas é microfone aberto.
+  await panel.send("dictation:command", { action: "prepare" });
+  await panel.pass(2_400);
+  assert.equal(pressed(), true);
+  await panel.pass(100);
+  assert.equal(pressed(), false);
+  assert.equal(panel.tracks[1].stopped, true);
 });
 
 // O que foi dito antes de o painel saber que era um ditado também conta.
@@ -433,6 +445,18 @@ test("transcrição que falhou se repete com a mesma fala", async (t) => {
   assert.equal(byId("hero").dataset.state, "success");
   assert.equal(byId("retryButton").hidden, true);
   assert.equal(events(panel, "completed").length, 1);
+});
+
+test("a nova tentativa lembra que o microfone caiu no meio; o ditado seguinte, não", async (t) => {
+  const panel = await openPanel(t, { answers: { "transcription:run": failsOnce({ text: "Metade", autoPasted: true }) } });
+  await record(panel);
+  panel.tracks.at(-1).onended();
+  await panel.pass(100);
+  await panel.click("retryButton");
+  assert.equal(text("lastMessageText"), "Metade");
+  assert.match(text("lastMessageMeta"), /microfone desconectou/);
+  await dictate(panel);
+  assert.doesNotMatch(text("lastMessageMeta"), /microfone desconectou/);
 });
 
 test("um ditado novo joga fora a fala da transcrição que falhou", async (t) => {
@@ -544,4 +568,20 @@ test("as etapas do ditado acompanham o que main informa", async (t) => {
   await panel.pass(6_000);
   assert.equal(text("status"), "Pronto para gravar");
   assert.equal(byId("shortcutHint").hidden, false);
+});
+
+test("o descanso do ditado anterior não apaga as etapas do seguinte", async (t) => {
+  const second = deferred();
+  let asked = 0;
+  const panel = await openPanel(t, {
+    answers: { "transcription:run": () => (++asked === 1 ? { text: "Oi", autoPasted: true } : second.promise) },
+  });
+  await dictate(panel);
+  await panel.pass(3_000);
+  await dictate(panel);
+  const shown = byId("steps").children.length;
+  assert.notEqual(shown, 0);
+  await panel.pass(4_000);
+  assert.equal(byId("steps").children.length, shown);
+  assert.equal(byId("hero").dataset.slot, "steps");
 });

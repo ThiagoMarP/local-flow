@@ -42,6 +42,15 @@ test("mostra o texto, quando foi dito, o tamanho e o que aconteceu com ele", (t)
   assert.equal(originalButton.hidden, true);
 });
 
+test("no dia seguinte, hoje vira ontem e o resto da linha fica", (t) => {
+  const { last, meta } = open(t);
+  last.show(RECORD, "colado");
+  t.mock.timers.setTime(NOW + 86_400_000);
+  last.refreshDay();
+  assert.equal(meta.textContent, "Ontem, 15:04 · 4 palavras · colado");
+  assert.equal(meta.title, meta.textContent);
+});
+
 test("clicar no cartão copia, avisa por um instante e volta ao que dizia", async (t) => {
   const { last, card, meta, state, click } = open(t);
   last.show(RECORD);

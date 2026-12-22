@@ -35,10 +35,13 @@ test("enquanto abre, nada que se perderia ao trocar pode ser usado", async (t) =
   assert.equal(byId("hero").dataset.state, "booting");
   assert.equal(byId("settingsBody").inert, true);
   assert.equal(useFast.disabled, true);
+  // Nem um modelo que ninguém escolheu aparece na barra.
+  assert.equal(text("statModel"), "verificando…");
 
   history.resolve([]);
   await panel.pass(1);
   assert.equal(text("status"), "Pronto para gravar");
+  assert.equal(text("statModel"), "Parakeet v3");
   assert.equal(byId("settingsBody").inert, false);
   assert.equal(useFast.disabled, false);
   await panel.change("soundCuesInput", true);
@@ -78,7 +81,8 @@ test("sem a parte que transcreve, diz para reinstalar e não deixa gravar", asyn
   assert.match(text("statusDetail"), /Reinstale o Local Flow/);
   assert.equal(byId("recordButton").disabled, true);
   assert.equal(byId("whisperEngineStatus").classList.contains("error"), true);
-  assert.equal(byId("modelsNavAlert").hidden, false);
+  // Há um modelo: baixar outro não resolve.
+  assert.equal(byId("modelsNavAlert").hidden, true);
 });
 
 test("o que foi recuperado ao abrir aparece e pode ser dispensado", async (t) => {
@@ -256,6 +260,62 @@ test("durante a reunião, Início mostra a reunião e o ditado espera", async (t
   assert.equal(text("status"), "Pronto para gravar");
   assert.equal(byId("recordButton").disabled, false);
   assert.match(text("meetingStatus"), /Gravação salva/);
+});
+
+test("enquanto a reunião é salva, não há o que parar em nenhuma das páginas", async (t) => {
+  const saving = deferred();
+  const panel = await openPanel(t, {
+    settings: { meetingCaptureMode: "mic" },
+    answers: { "meeting:capture-complete": () => saving.promise },
+  });
+  await panel.send("meeting:command", { action: "start" });
+  const stop = byId("heroMeetingStop");
+  assert.equal(stop.disabled, false);
+  stop.focus();
+  await panel.click(stop);
+  await panel.send("meeting:command", { action: "stop" });
+  await panel.pass(100);
+  assert.equal(text("status"), "Salvando a gravação…");
+  assert.equal(stop.disabled, true);
+  assert.equal(byId("meetingStopButton").disabled, true);
+  assert.equal(document.activeElement, byId("hero"));
+
+  saving.resolve({ chunkCount: 1 });
+  await panel.pass(100);
+  assert.equal(text("status"), "Pronto para gravar");
+  assert.equal(document.activeElement, byId("recordButton"));
+});
+
+// O aplicativo passa dias aberto na bandeja, sem nenhum ditado.
+test("a virada do dia chega a todas as datas da tela", async (t) => {
+  const panel = await openPanel(t, {
+    history: [{ id: "a", text: "Um texto", at: NOW }],
+    meetings: [{ id: "m", at: NOW, state: "done", durationSeconds: 60, turns: 1, hasTranscript: true, summary: "# Site" }],
+  });
+  await panel.click(navItem("meetings"));
+  const days = () => [
+    byId("lastMessageMeta"),
+    byId("historyList").querySelector("h2"),
+    byId("meetingsList").querySelector(".meeting-meta"),
+  ].map((node) => node.textContent.split(",")[0]);
+  const weeksRead = () => panel.calls("usage:summary").length;
+  assert.deepEqual(days(), ["Hoje", "Hoje", "Hoje"]);
+  const before = weeksRead();
+
+  // Com a janela escondida, quando ela volta a aparecer.
+  t.mock.timers.setTime(NOW + DAY_MS);
+  await panel.send("window:state", { visible: false });
+  assert.deepEqual(days(), ["Hoje", "Hoje", "Hoje"]);
+  await panel.send("window:state", { visible: true });
+  assert.deepEqual(days(), ["Ontem", "Ontem", "Ontem"]);
+  assert.equal(weeksRead(), before + 1);
+  await panel.send("window:state", { visible: true });
+  assert.equal(weeksRead(), before + 1);
+
+  // Com a janela aberta, em até um minuto.
+  t.mock.timers.setTime(NOW + 2 * DAY_MS);
+  await panel.pass(60_000);
+  assert.deepEqual(days(), ["Terça-feira", "Terça-feira", "Terça-feira"]);
 });
 
 test("ditar trava só o que mudaria a gravação", async (t) => {

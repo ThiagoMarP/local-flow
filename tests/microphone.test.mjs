@@ -73,13 +73,24 @@ test("o áudio ouvido entre a pressão e o início vira pré-gravação", async 
   assert.equal(fakes.streams[0].track.stopped, true);
 });
 
-test("uma pressão sem ditado fecha o microfone", async () => {
+test("uma pressão sem ditado fecha o microfone e avisa uma vez", async () => {
   const fakes = installFakes();
-  const microphone = createMicrophone({ onFrame: () => {} });
+  let unused = 0;
+  const microphone = createMicrophone({ onFrame: () => {}, onUnused: () => { unused += 1; } });
   microphone.prepare(attempts);
   await tick();
   microphone.release();
   assert.equal(fakes.streams[0].track.stopped, true);
+  microphone.release();
+  microphone.stop();
+  assert.equal(unused, 1);
+
+  // Virou ditado: foi usado.
+  microphone.prepare(attempts);
+  await tick();
+  await microphone.start(attempts, () => true);
+  microphone.stop();
+  assert.equal(unused, 1);
 });
 
 test("soltar antes de o microfone abrir também o fecha quando ele chega", async () => {

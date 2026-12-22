@@ -153,7 +153,7 @@ export async function openPanel(t, {
       }
     },
     send(channel, ...args) { sent.push({ channel, args: structuredClone(args) }); },
-    on(channel, handler) { listeners.set(channel, handler); },
+    on(channel, handler) { listeners.set(channel, [...(listeners.get(channel) || []), handler]); },
   };
   const contextBridge = { exposeInMainWorld: (name, api) => { window[name] = api; } };
   new Function("require", PRELOAD)(() => ({ contextBridge, ipcRenderer }));
@@ -185,7 +185,7 @@ export async function openPanel(t, {
     get capsule() { return calls("ui:update-state").at(-1); },
     // An event of the main process.
     async send(channel, payload) {
-      listeners.get(channel)({}, payload);
+      for (const handler of listeners.get(channel)) handler({}, payload);
       await flush();
     },
     // `target` is an id or a node.

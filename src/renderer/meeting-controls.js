@@ -38,6 +38,8 @@ export function createMeetingControls({
   const focus = createFocusKeeper([startButton, stopButton], startButton.closest(".meeting-recorder"));
   [startButton, stopButton].forEach(pressOnce);
 
+  const canStop = () => !toggling && phase === "recording";
+
   function refresh() {
     const { title, detail: rest } = splitStatus(message);
     setText(status, title);
@@ -46,7 +48,7 @@ export function createMeetingControls({
     focus.hold();
     startButton.disabled = toggling || !modelReady || isDictating() ||
       !["idle", "processing", "error"].includes(phase);
-    stopButton.disabled = toggling || phase !== "recording";
+    stopButton.disabled = !canStop();
     startButton.hidden = recording;
     stopButton.hidden = !recording;
     timer.hidden = !recording;
@@ -178,6 +180,10 @@ export function createMeetingControls({
     // The microphone is taken, or about to be.
     get blocksDictation() {
       return toggling || HOLDS_AUDIO.has(phase) || recorder.isMeetingCapturing();
+    },
+    // Not while it is opening or already being saved.
+    get canStop() {
+      return canStop();
     },
     refresh,
     toggle,
