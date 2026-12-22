@@ -3,22 +3,14 @@
 // resumo.md and meta.json. This store lists and reads them for the "Reuniões"
 // page — no separate index file; the folders on disk are the source of truth.
 
-const { readdir, readFile, rm, stat, writeFile } = require("node:fs/promises");
+const { readdir, readFile, rm, stat } = require("node:fs/promises");
 const path = require("node:path");
-
-// Folder names come from new Date().toISOString().replace(/[:.]/g, "-"), e.g.
-// "2026-06-30T19-11-05-350Z". Recover the timestamp for folders saved before
-// meta.json existed.
-function parseFolderDate(name) {
-  const match = String(name).match(
-    /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/,
-  );
-  if (!match) return null;
-  const value = Date.parse(
-    `${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`,
-  );
-  return Number.isFinite(value) ? value : null;
-}
+const {
+  parseFolderDate,
+  readJsonObject,
+  withFileRetry,
+  writeFileAtomic,
+} = require("./meeting-files.cjs");
 
 async function exists(filePath) {
   try {
@@ -27,6 +19,22 @@ async function exists(filePath) {
   } catch {
     return false;
   }
+}
+
+// "" when the file does not exist. A read error throws, so the page can say
+// so instead of showing an empty transcript.
+async function readText(filePath) {
+  try {
+    return await withFileRetry(() => readFile(filePath, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return "";
+    throw error;
+  }
+}
+
+async function hasChunks(dir) {
+  const names = await readdir(path.join(dir, "chunks")).catch(() => []);
+  return names.some((name) => /^\d{6}$/.test(name));
 }
 
 class MeetingStore {
@@ -50,29 +58,26 @@ class MeetingStore {
   // transcript is loaded lazily by get().
   async summary(id) {
     const dir = path.join(this.baseDir, id);
-    let meta = {};
-    try {
-      meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf8"));
-    } catch {
-      meta = {};
-    }
-    const summaryText = await readFile(
-      path.join(dir, "resumo.md"),
-      "utf8",
-    ).catch(() => "");
+    const meta = await readJsonObject(path.join(dir, "meta.json")).catch(() => null) || {};
+    const summaryText = await readText(path.join(dir, "resumo.md")).catch(() => "");
     const hasTranscript = await exists(path.join(dir, "transcript.txt"));
+    const state = typeof meta.state === "string" ? meta.state : hasTranscript ? "done" : "failed";
+    const hasAudio = await hasChunks(dir);
     return {
       id,
       at: Number(meta.at) || parseFolderDate(id) || 0,
       durationSeconds: Number(meta.durationSeconds) || 0,
       turns: Number.isFinite(meta.turns) ? meta.turns : null,
       summarized: Boolean(meta.summarized),
-      state: typeof meta.state === "string" ? meta.state : hasTranscript ? "done" : "failed",
+      state,
       interrupted: Boolean(meta.interrupted),
       error: typeof meta.error === "string" ? meta.error : null,
       failureCount: Array.isArray(meta.failures) ? meta.failures.length : 0,
       profile: typeof meta.profile === "string" ? meta.profile : null,
       hasTranscript,
+      hasAudio,
+      canRetryTranscription: hasAudio && ["failed", "partial"].includes(state),
+      summaryError: !summaryText && typeof meta.summaryError === "string" ? meta.summaryError : null,
       hasSummary: Boolean(summaryText),
       summary: summaryText,
     };
@@ -92,14 +97,23 @@ class MeetingStore {
     return meetings.sort((a, b) => b.at - a.at);
   }
 
+  // One light record, for actions on a single meeting.
+  async record(id) {
+    const safe = this.safeId(id);
+    if (!(await exists(path.join(this.baseDir, safe)))) {
+      throw new Error("Reunião não encontrada.");
+    }
+    return this.summary(safe);
+  }
+
   async get(id) {
     const safe = this.safeId(id);
     const dir = path.join(this.baseDir, safe);
     const base = await this.summary(safe);
     const [transcript, summary, turnsJson] = await Promise.all([
-      readFile(path.join(dir, "transcript.txt"), "utf8").catch(() => ""),
-      readFile(path.join(dir, "resumo.md"), "utf8").catch(() => ""),
-      readFile(path.join(dir, "turns.json"), "utf8").catch(() => ""),
+      readText(path.join(dir, "transcript.txt")),
+      readText(path.join(dir, "resumo.md")),
+      readText(path.join(dir, "turns.json")).catch(() => ""),
     ]);
     // Speech turns with timestamps (turns.json). Meetings saved before it
     // existed have only the labeled transcript text: null.
@@ -121,18 +135,10 @@ class MeetingStore {
     if (!(await exists(path.join(dir, "transcript.txt")))) {
       throw new Error("Reunião não encontrada.");
     }
-    await writeFile(path.join(dir, "resumo.md"), markdown, "utf8");
-    let meta = {};
-    try {
-      meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf8"));
-    } catch {
-      meta = {};
-    }
-    await writeFile(
-      path.join(dir, "meta.json"),
-      JSON.stringify({ ...meta, summarized: true }, null, 2),
-      "utf8",
-    );
+    await writeFileAtomic(path.join(dir, "resumo.md"), markdown);
+    const metaPath = path.join(dir, "meta.json");
+    const meta = await readJsonObject(metaPath) || {};
+    await writeFileAtomic(metaPath, JSON.stringify({ ...meta, summarized: true, summaryError: null }));
     return this.summary(safe);
   }
 
