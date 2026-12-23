@@ -146,11 +146,11 @@ test("cápsula acompanha o monitor do cursor sem mover ou ativar a janela a cada
   };
   try {
     manager.positionCapsule();
-    assert.deepEqual(positions.at(-1), { x: 1156, y: 2, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 1156, y: 988, width: 248, height: 52 });
 
     manager.applyUiState({ state: "recording", source: "dictation" });
     assert.ok(manager.capsuleCursorPoll);
-    assert.deepEqual(positions.at(-1), { x: 3156, y: -232, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 3156, y: 484, width: 248, height: 52 });
 
     const count = positions.length;
     const showCount = shows;
@@ -163,34 +163,56 @@ test("cápsula acompanha o monitor do cursor sem mover ou ativar a janela a cada
 
     cursor = { x: 200, y: 100 };
     manager.positionCapsule();
-    assert.deepEqual(positions.at(-1), { x: 1156, y: 2, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 1156, y: 988, width: 248, height: 52 });
 
     manager.applyUiState({ state: "success", source: "dictation" });
     assert.equal(manager.capsuleCursorPoll, null);
     cursor = { x: 3000, y: 100 };
     manager.positionCapsule();
-    assert.deepEqual(positions.at(-1), { x: 1156, y: 2, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 1156, y: 988, width: 248, height: 52 });
 
     manager.applyUiState({ state: "meeting" });
     assert.ok(manager.capsuleCursorPoll);
-    assert.deepEqual(positions.at(-1), { x: 3156, y: -232, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 3156, y: -234, width: 248, height: 52 });
     manager.applyUiState({ state: "processing" });
     assert.ok(manager.capsuleCursorPoll);
     displays = [primary];
     manager.positionCapsule({ force: true });
-    assert.deepEqual(positions.at(-1), { x: 1156, y: 2, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 1156, y: 0, width: 248, height: 52 });
     displays = [primary, secondary];
     manager.positionCapsule();
-    assert.deepEqual(positions.at(-1), { x: 3156, y: -232, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 3156, y: -234, width: 248, height: 52 });
 
     manager.applyUiState({ state: "idle" });
     assert.equal(manager.capsuleCursorPoll, null);
     displays = [primary];
     manager.positionCapsule({ force: true });
-    assert.deepEqual(positions.at(-1), { x: 1156, y: 2, width: 248, height: 78 });
+    assert.deepEqual(positions.at(-1), { x: 1156, y: 0, width: 248, height: 52 });
   } finally {
     manager.beginQuit();
   }
+});
+
+// O ditado aparece embaixo, perto do texto. A reunião fica em cima até a
+// transcrição dela acabar: Meet e Zoom têm os botões embaixo, no meio.
+test("ditado aparece embaixo e reunião em cima, e nada sai do lugar ao sumir", () => {
+  const { manager, capsule } = fakeCapsuleManager();
+  let y = null;
+  capsule.setBounds = (bounds) => { y = bounds.y; };
+  const after = (state) => {
+    manager.applyUiState({ state }, { autoHide: false });
+    return y;
+  };
+  const [top, bottom] = [0, 988];
+  const steps = [
+    ["recording", bottom], ["processing", bottom], ["success", bottom], ["idle", bottom],
+    ["meeting", top], ["processing", top], ["success", top], ["idle", top],
+    // Um erro sem nada antes, e um ditado enquanto a reunião é transcrita.
+    ["error", bottom], ["idle", bottom],
+    ["meeting", top], ["processing", top], ["recording", bottom], ["processing", bottom], ["idle", bottom],
+  ];
+  assert.deepEqual(steps.map(([state]) => [state, after(state)]), steps);
+  manager.beginQuit();
 });
 
 test("recriação da cápsula reposiciona a nova janela mesmo com bounds iguais", () => {
@@ -226,7 +248,7 @@ test("recriação da cápsula reposiciona a nova janela mesmo com bounds iguais"
   });
   manager.createCapsule();
   const oldWindow = manager.capsuleWindow;
-  assert.deepEqual(oldWindow.positions, [{ x: -844, y: -198, width: 248, height: 78 }]);
+  assert.deepEqual(oldWindow.positions, [{ x: -844, y: 548, width: 248, height: 52 }]);
   manager.createCapsule();
   const replacement = manager.capsuleWindow;
   assert.notEqual(oldWindow, replacement);
