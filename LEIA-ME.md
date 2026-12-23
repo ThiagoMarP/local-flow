@@ -57,7 +57,7 @@ reuniões continuam **transcrevendo e separando as falas** — só não geram a 
 - O áudio e a transcrição das reuniões ficam salvos **somente neste computador**,
   na página **Reuniões**, até você excluir a reunião. O áudio do ditado é temporário.
 - Os atalhos, a qualidade e os modelos podem ser trocados em **Configurações**.
-- Para experimentar o **Parakeet v3**, baixe-o na página **Modelos** e clique em
+- Para experimentar o **Parakeet Ultra**, baixe-o na página **Modelos** e clique em
   **Usar este**. Para usá-lo também nas reuniões, escolha-o em **Configurações →
   Reuniões**.
 

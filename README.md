@@ -11,7 +11,7 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
 
 - Captura por atalho global, com inserção automática no aplicativo ativo.
 - Transcrição offline em português com `whisper.cpp` (Small, Medium e Large V3
-  Turbo) ou Parakeet TDT 0.6B v3, no ditado e nas reuniões.
+  Turbo) ou Parakeet Ultra, no ditado e nas reuniões.
 - Revisão opcional por LLM local via Ollama (modos limpo,
   inteligente e Prompt para IA), com retorno seguro ao texto original.
 - Limpeza rápida sem Ollama: corrige autocorreções explícitas, listas e algumas

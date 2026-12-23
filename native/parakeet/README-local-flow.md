@@ -22,8 +22,12 @@ Como o app usa:
 - Licença do runtime e avisos de terceiros: `share/licenses/nemo-speech/`.
 
 O modelo é baixado separadamente pelo aplicativo:
-`nvidia/parakeet-tdt-0.6b-v3`, arquivo
-`parakeet-tdt-0.6b-v3.q8_0.gguf`, revisão
-`541d1f99c6b0c3cd0b11a95167540bb8edefd82b`, 713.975.456 bytes,
-SHA-256 `e3880d0aaaaf2c308ea2c35016b2b895c423eb3fda924c1b463d1c19b7f4d32e`.
-O modelo usa a licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+`meaningwork/parakeet-ultra-gguf`, arquivo
+`parakeet-ultra.q8_0.gguf`, revisão
+`bb2ab0a6c9ba509e28abb1d258bb74e65ec93512`, 714.456.704 bytes,
+SHA-256 `e59fc6d24bfc07c904311c53f46accd51dbbbab25ec9f1faebbf89e9e3825322`.
+É a conversão para GGUF do
+[Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), que a
+Moondream treinou a partir do `nvidia/parakeet-tdt-0.6b-v3`. Os dois usam a
+licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). As medidas
+acima foram feitas com o v3; o Ultra tem a mesma velocidade.

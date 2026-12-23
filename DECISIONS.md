@@ -233,3 +233,19 @@ ditado ou até fechar o aplicativo. **Tentar de novo** usa as opções do
 momento, porque o que falhou pode ter sido o modelo escolhido. O texto vai
 para a área de transferência, sem colagem: o campo que esperava por ele
 pode não ser mais o mesmo.
+
+## 2026-12-23: Parakeet Ultra no lugar do Parakeet v3
+
+O Parakeet v3 às vezes passava para o inglês no meio de um ditado em
+português. O aplicativo percebia e refazia tudo com o Whisper, o que levou
+em média 46 segundos nos ditados de 2 minutos e meio do teste. O Parakeet
+Ultra parte do v3, usa o mesmo motor, tem a mesma velocidade e não passou
+para o inglês nenhuma vez. Os números estão em
+[docs/asr-model-comparison-2026-12.md](docs/asr-model-comparison-2026-12.md).
+
+O aplicativo continua com um Parakeet só. Quem tem o v3 segue usando ele
+até baixar o Ultra em **Modelos**, e o arquivo antigo é apagado na abertura
+seguinte. A troca não é automática porque são 681 MB de download.
+
+O detector de inglês continua ligado. Ele só refaz a transcrição quando há
+um modelo Whisper instalado; sem nenhum, vale o texto do Parakeet.

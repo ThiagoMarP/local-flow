@@ -22,7 +22,7 @@ No primeiro uso:
    - **Small · rápido** (~190 MB): menor latência.
    - **Medium · padrão** (~514 MB): equilíbrio recomendado.
    - **Large V3 Turbo · precisão** (~547 MB): maior qualidade.
-   - **Parakeet v3 · veloz e preciso** (~681 MB, Parakeet TDT 0.6B v3): alternativa para ditado em português.
+   - **Parakeet Ultra · veloz e preciso** (~681 MB): alternativa para ditado em português.
 3. Aguarde a barra de progresso concluir. O primeiro modelo baixado já entra em
    uso. Para trocar depois, clique em **Usar este** na mesma página.
 
@@ -52,6 +52,11 @@ O status do Ollama aparece em **Configurações → Revisão**. Sem o Ollama, o 
 Execute o instalador de uma versão mais nova. As configurações e os modelos já
 baixados são preservados (ficam na pasta de dados do usuário, fora da pasta de
 instalação).
+
+Quem já usava o Parakeet v3 continua com ele e pode trocar pelo Parakeet Ultra:
+na página **Modelos**, clique em **Atualizar**. Enquanto o novo baixa, o antigo
+continua funcionando. O arquivo antigo é apagado na próxima vez que o Local Flow
+abrir.
 
 ## 4. Desinstalar
 
