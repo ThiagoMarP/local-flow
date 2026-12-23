@@ -1,6 +1,6 @@
-const { access, stat } = require("node:fs/promises");
+const { access } = require("node:fs/promises");
 const path = require("node:path");
-const { MODEL_CATALOG } = require("./model-installer.cjs");
+const { MODEL_CATALOG, findInstalledModel } = require("./model-installer.cjs");
 const { looksLikeLanguageDrift } = require("./language-guard.cjs");
 const { transcribeParakeetWav } = require("./parakeet-service.cjs");
 const {
@@ -81,31 +81,17 @@ async function inspectAsrRuntime(projectRoot, options = {}) {
     "bin",
     "nemo-speech.exe",
   );
-  const model = MODEL_CATALOG.parakeet;
-  let parakeetAvailable = false;
-  let modelAvailable = false;
-  try {
-    await access(parakeetCli);
-    parakeetAvailable = true;
-  } catch {
-    // The Whisper profiles can still run if the optional Parakeet engine is absent.
-  }
-  try {
-    const file = await stat(path.join(whisper.modelsDir, model.file));
-    modelAvailable = file.isFile() && file.size === model.approxBytes;
-  } catch {
-    // The model is downloaded only when requested.
-  }
+  // The Whisper profiles can still run if the optional Parakeet engine is absent.
+  const parakeetAvailable = await fileExists(parakeetCli);
+  const installed = await findInstalledModel(whisper.modelsDir, MODEL_CATALOG.parakeet);
+  const { name, file } = installed || MODEL_CATALOG.parakeet;
   return {
     ...whisper,
     parakeetAvailable,
     parakeetCli,
     profiles: {
       ...whisper.profiles,
-      parakeet: {
-        available: parakeetAvailable && modelAvailable,
-        file: model.file,
-      },
+      parakeet: { available: parakeetAvailable && Boolean(installed), name, file },
     },
   };
 }

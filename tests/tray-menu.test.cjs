@@ -102,7 +102,9 @@ test("linhas informativas usam os atalhos reais", () => {
   }).value);
   assert.ok(byLabel(template, "Ditado: Ctrl + Alt (2× ou segurar)"));
   assert.ok(byLabel(template, "Colar última: Ctrl+Alt+B"));
-  assert.ok(byLabel(template, "Modelo: Parakeet v3 · veloz e preciso"));
+  // O menu não acompanha downloads, então não diz qual Parakeet está instalado.
+  assert.ok(byLabel(template, "Modelo: Parakeet · veloz e preciso"));
+  assert.ok(byLabel(buildTrayTemplate(input({ profile: "fast" }).value), "Modelo: Small · rápido"));
 
   const off = buildTrayTemplate(input({
     hotkey: { ready: false, display: "Ctrl + Win" },

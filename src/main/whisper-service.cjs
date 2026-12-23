@@ -246,11 +246,12 @@ async function inspectRuntime(projectRoot, overrides = {}) {
   const { whisperCli, modelsDir } = getRuntimePaths(projectRoot, overrides);
   const profiles = {};
   for (const [profile, file] of Object.entries(MODEL_FILES)) {
+    const { name } = MODEL_CATALOG[profile];
     try {
       await access(path.join(modelsDir, file));
-      profiles[profile] = { available: true, file };
+      profiles[profile] = { available: true, name, file };
     } catch {
-      profiles[profile] = { available: false, file };
+      profiles[profile] = { available: false, name, file };
     }
   }
 

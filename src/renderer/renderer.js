@@ -2,7 +2,7 @@
 // connects the parts of the page; each part draws itself in its own module.
 import { joinAndEncode } from "./audio.js";
 import { describeDelivery } from "./delivery.js";
-import { PROFILE_NAMES, dayKey, formatClock, plural } from "./format.js";
+import { dayKey, formatClock, plural, shortModelName } from "./format.js";
 import { createHistoryController } from "./history-controller.js";
 import { createHomeView } from "./home-view.js";
 import { ipcErrorMessage } from "./ipc-error.js";
@@ -837,8 +837,13 @@ function useModel(profile) {
   profileSelect.dispatchEvent(new Event("change"));
 }
 
+// As main found it on the disk: whoever did not update still runs Parakeet v3.
+function modelName(profile) {
+  return shortModelName(availableProfiles[profile]?.name || "");
+}
+
 function showActiveModel() {
-  statModel.textContent = availableProfileCount ? PROFILE_NAMES[profileSelect.value] : "nenhum instalado";
+  statModel.textContent = availableProfileCount ? modelName(profileSelect.value) : "nenhum instalado";
   setupController.setActiveProfile(profileSelect.value);
 }
 
@@ -865,7 +870,7 @@ function showMeetingTime(elapsedMs) {
 // accident is visible before recording.
 function syncMeetingModel() {
   meetingControls.setModelReady(availableProfiles[meetingProfileSelect.value]?.available === true);
-  const voice = PROFILE_NAMES[meetingProfileSelect.value] || "um modelo a escolher";
+  const voice = modelName(meetingProfileSelect.value) || "um modelo a escolher";
   const summary = meetingSummaryModelSelect.value;
   document.querySelector("#meetingModelHint").textContent =
     `Transcrição com ${voice}, ${summary ? `resumo com ${summary}` : "sem resumo"}`;

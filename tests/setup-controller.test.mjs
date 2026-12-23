@@ -26,6 +26,14 @@ test("modelo não baixado só oferece Baixar", () => {
   assert.deepEqual(actions.main, { role: "download", label: "Baixar", disabled: false });
 });
 
+test("modelo com versão mais nova oferece Atualizar e continua podendo ser usado", () => {
+  const model = { profile: "parakeet", available: true, update: { name: "Parakeet Ultra", approxBytes: 7e8 } };
+  const actions = modelRowActions(model, idle);
+  assert.deepEqual(actions.main, { role: "download", label: "Atualizar", disabled: false });
+  assert.equal(actions.use.disabled, false);
+  assert.equal(modelRowActions({ ...model, update: null }, idle).main.label, "Baixar novamente");
+});
+
 test("durante o download: Cancelar no modelo e demais downloads bloqueados", () => {
   const busyDownload = { ...idle, downloading: "accurate" };
   assert.deepEqual(
@@ -75,8 +83,10 @@ async function setup(status = {}) {
   engine.append(dom.document.createElement("span"), dom.document.createElement("span"));
   const modelList = make("ul");
   const models = {
-    fast: { profile: "fast", name: "Whisper Small", available: false, approxBytes: 5e8 },
-    parakeet: { profile: "parakeet", name: "Parakeet v3", available: false, approxBytes: 2e9 },
+    fast: { profile: "fast", name: "Small · rápido", available: false, approxBytes: 5e8, update: null },
+    parakeet: {
+      profile: "parakeet", name: "Parakeet Ultra · veloz e preciso", available: false, approxBytes: 2e9, update: null,
+    },
   };
   let onProgress;
   const request = deferred();
@@ -99,6 +109,7 @@ async function setup(status = {}) {
   await controller.refresh();
   const row = (index) => ({
     node: modelList.children[index],
+    title: modelList.children[index].querySelector("strong"),
     main: modelList.children[index].querySelector(".model-button"),
     use: modelList.children[index].querySelector(".model-use"),
     bar: modelList.children[index].querySelector(".model-progress"),
@@ -116,7 +127,7 @@ test("o download é uma barra de progresso com valor", async () => {
   const { bar } = row(0);
   assert.equal(bar.hidden, false);
   assert.equal(bar.getAttribute("role"), "progressbar");
-  assert.equal(bar.getAttribute("aria-label"), "Download de Whisper Small");
+  assert.equal(bar.getAttribute("aria-label"), "Download do Small");
   assert.equal(bar.getAttribute("aria-valuenow"), "43");
   assert.equal(row(0).main.textContent, "Cancelar");
 });
@@ -124,12 +135,44 @@ test("o download é uma barra de progresso com valor", async () => {
 test("os botões dizem de qual modelo são", async () => {
   const { row, models, controller } = await setup();
   const names = (index) => [row(index).main, row(index).use].map((node) => node.getAttribute("aria-label"));
-  assert.deepEqual(names(1), ["Baixar Parakeet v3", "Usar este: Parakeet v3"]);
+  assert.deepEqual(names(1), ["Baixar Parakeet Ultra", "Usar este: Parakeet Ultra"]);
   models.parakeet.available = true;
   await controller.refresh();
-  assert.equal(names(1)[0], "Baixar novamente Parakeet v3");
+  assert.equal(names(1)[0], "Baixar novamente Parakeet Ultra");
   row(0).main.click();
   assert.equal(names(0)[0], "Cancelar download do Small");
+});
+
+test("quem tem o modelo antigo vê o novo, e a linha muda de nome quando ele chega", async () => {
+  const { row, models, controller, request, said } = await setup();
+  const { title, note, main, bar } = row(1);
+  Object.assign(models.parakeet, {
+    name: "Parakeet v3 · veloz e preciso",
+    available: true,
+    update: { name: "Parakeet Ultra · veloz e preciso", approxBytes: 714_456_704 },
+  });
+  await controller.refresh();
+  assert.equal(title.textContent, "Parakeet v3 · veloz e preciso");
+  assert.equal(note.textContent,
+    "Há uma versão melhor: Parakeet Ultra (681 MB). Enquanto ela baixa, a atual continua funcionando.");
+  assert.equal(note.dataset.tone, "info");
+  assert.equal(note.getAttribute("role"), null);
+  assert.equal(main.textContent, "Atualizar");
+  assert.equal(main.getAttribute("aria-label"), "Atualizar para Parakeet Ultra");
+
+  main.click();
+  assert.equal(said.at(-1), "Baixando Parakeet Ultra · veloz e preciso.");
+  assert.equal(main.getAttribute("aria-label"), "Cancelar download do Parakeet Ultra");
+  assert.equal(bar.getAttribute("aria-label"), "Download do Parakeet Ultra");
+  assert.equal(note.hidden, false);
+
+  Object.assign(models.parakeet, { name: "Parakeet Ultra · veloz e preciso", update: null });
+  request.resolve({ profile: "parakeet" });
+  await settle();
+  assert.equal(title.textContent, "Parakeet Ultra · veloz e preciso");
+  assert.equal(note.hidden, true);
+  assert.equal(main.textContent, "Baixar novamente");
+  assert.equal(said.at(-1), "Parakeet Ultra · veloz e preciso instalado.");
 });
 
 test("cancelar não é erro: a linha volta a não baixado", async () => {
@@ -140,7 +183,7 @@ test("cancelar não é erro: a linha volta a não baixado", async () => {
   assert.equal(row(0).note.hidden, true);
   assert.match(row(0).meta.textContent, /não baixado/);
   assert.equal(row(0).main.textContent, "Baixar");
-  assert.equal(said.at(-1), "Download de Whisper Small cancelado.");
+  assert.equal(said.at(-1), "Download de Small · rápido cancelado.");
 });
 
 test("falha aparece na linha, sem o prefixo do Electron, e some na nova tentativa", async () => {

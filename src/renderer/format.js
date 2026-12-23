@@ -1,10 +1,18 @@
 // How the panel writes numbers, times and names, in Portuguese.
+
+// For what was saved with only the profile. Which Parakeet it was is not known:
+// the names of the models installed now come from main.
 export const PROFILE_NAMES = {
   fast: "Small",
   standard: "Medium",
   accurate: "Large V3 Turbo",
-  parakeet: "Parakeet v3",
+  parakeet: "Parakeet",
 };
+
+// "Parakeet Ultra · veloz e preciso" -> "Parakeet Ultra"
+export function shortModelName(name) {
+  return name.split(" · ")[0];
+}
 
 const pad = (value) => String(value).padStart(2, "0");
 

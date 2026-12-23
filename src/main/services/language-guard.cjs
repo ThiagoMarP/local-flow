@@ -1,4 +1,4 @@
-// Parakeet v3 picks the language on its own and cannot be pinned to Portuguese.
+// Parakeet picks the language on its own and cannot be pinned to Portuguese.
 // Sometimes it decides a Brazilian Portuguese dictation is English and maps the
 // sounds onto English words. Function words give that away: technical terms
 // (API, token, Electron) are not in these lists, so a Portuguese sentence full

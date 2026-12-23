@@ -382,6 +382,7 @@ export function createSettingsController({
       for (const option of select.options) {
         option.disabled = !isAvailable(option);
         setNote(option, option.disabled ? NOT_INSTALLED : "");
+        option.textContent = profiles[option.value]?.name || option.textContent;
       }
     }
     if (ready && !profiles[profileSelect.value]?.available) {

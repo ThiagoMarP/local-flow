@@ -5,11 +5,14 @@ const test = require("node:test");
 const { mkdtemp, readFile, rm, stat, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { MODEL_CATALOG } = require("../src/main/services/model-installer.cjs");
 const {
-  PARAKEET_MODEL_FILE,
   runParakeetCli,
   transcribeParakeetWav,
 } = require("../src/main/services/parakeet-service.cjs");
+const { fakeModel } = require("./fake-model.cjs");
+
+const MODEL = MODEL_CATALOG.parakeet;
 
 function oneSecondWav() {
   const samples = 16000;
@@ -33,10 +36,9 @@ function oneSecondWav() {
 test("prepara WAV e chama o runtime oficial com o modelo local", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "local-flow-parakeet-test-"));
   const parakeetCli = path.join(dir, "nemo-speech.exe");
-  const modelPath = path.join(dir, PARAKEET_MODEL_FILE);
   const wavBuffer = oneSecondWav();
   await writeFile(parakeetCli, "");
-  await writeFile(modelPath, "");
+  const modelPath = await fakeModel(dir, MODEL);
   let jobDir;
   try {
     const result = await transcribeParakeetWav({
@@ -76,7 +78,7 @@ test("informa quando o modelo ainda não foi baixado", async () => {
         modelsDir: dir,
         wavBuffer: oneSecondWav(),
       }),
-      { code: "MODEL_NOT_INSTALLED", message: /^O modelo Parakeet v3 ainda não foi baixado\. Baixe-o em Modelos / },
+      { code: "MODEL_NOT_INSTALLED", message: /^O modelo Parakeet ainda não foi baixado\. Baixe-o em Modelos / },
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -107,7 +109,7 @@ async function withRuntime(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "local-flow-parakeet-test-"));
   const parakeetCli = path.join(dir, "nemo-speech.exe");
   await writeFile(parakeetCli, "");
-  await writeFile(path.join(dir, PARAKEET_MODEL_FILE), "");
+  await fakeModel(dir, MODEL);
   try {
     await run({ modelsDir: dir, parakeetCli, wavBuffer: oneSecondWav() });
   } finally {
@@ -134,7 +136,30 @@ test("usa o servidor quente quando disponível, sem chamar o CLI", async () => {
       processRunner: cliMustNotRun,
     });
     assert.equal(result.text, "Olá do servidor.");
-    assert.equal(calls[0].modelPath, path.join(runtime.modelsDir, PARAKEET_MODEL_FILE));
+    assert.equal(calls[0].modelPath, path.join(runtime.modelsDir, MODEL.file));
+  });
+});
+
+test("dita com o modelo antigo até o novo chegar, sem reabrir o aplicativo", async () => {
+  await withRuntime(async (runtime) => {
+    const used = [];
+    const dictate = () => transcribeParakeetWav({
+      ...runtime,
+      server: {
+        available: true,
+        transcribe: async ({ modelPath }) => {
+          used.push(path.basename(modelPath));
+          return "Olá.";
+        },
+      },
+      processRunner: cliMustNotRun,
+    });
+    await rm(path.join(runtime.modelsDir, MODEL.file));
+    await fakeModel(runtime.modelsDir, MODEL.replaces);
+    await dictate();
+    await fakeModel(runtime.modelsDir, MODEL);
+    await dictate();
+    assert.deepEqual(used, [MODEL.replaces.file, MODEL.file]);
   });
 });
 

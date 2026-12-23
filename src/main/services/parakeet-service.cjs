@@ -11,9 +11,9 @@ const {
   validateWav,
 } = require("../whisper-service.cjs");
 const { createAbortError, throwIfAborted } = require("./cancellation.cjs");
+const { MODEL_CATALOG, findInstalledModel } = require("./model-installer.cjs");
 
 const PARAKEET_PROFILE = "parakeet";
-const PARAKEET_MODEL_FILE = "parakeet-tdt-0.6b-v3.q8_0.gguf";
 
 function getParakeetPaths(projectRoot, { parakeetCli, modelsDir } = {}) {
   if (!projectRoot && (!parakeetCli || !modelsDir)) {
@@ -148,7 +148,6 @@ async function transcribeParakeetWav({
     parakeetCli: parakeetCliOverride,
     modelsDir: modelsDirOverride,
   });
-  const modelPath = path.join(modelsDir, PARAKEET_MODEL_FILE);
 
   try {
     await access(parakeetCli);
@@ -161,17 +160,16 @@ async function transcribeParakeetWav({
     throw error;
   }
   throwIfAborted(signal);
-  try {
-    await access(modelPath);
-  } catch {
-    throwIfAborted(signal);
+  const model = await findInstalledModel(modelsDir, MODEL_CATALOG.parakeet);
+  throwIfAborted(signal);
+  if (!model) {
     const error = new Error(
-      "O modelo Parakeet v3 ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
+      "O modelo Parakeet ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
     );
     error.code = "MODEL_NOT_INSTALLED";
     throw error;
   }
-  throwIfAborted(signal);
+  const modelPath = model.path;
 
   const finish = (rawText, startedAt, words) => {
     const text = stripNonSpeech(rawText);
@@ -250,7 +248,6 @@ async function transcribeParakeetWav({
 }
 
 module.exports = {
-  PARAKEET_MODEL_FILE,
   PARAKEET_PROFILE,
   getParakeetPaths,
   runParakeetCli,

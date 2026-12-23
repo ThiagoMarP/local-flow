@@ -25,16 +25,20 @@ export function dayKey(daysAgo = 0) {
 }
 
 // What main answers, by channel. A test replaces the answers it is about.
-function createAnswers({ settings, history, meetings, models, engines, ollama, notices, week }) {
+function createAnswers({ settings, history, meetings, models, outdated, engines, ollama, notices, week }) {
   let stored = normalizeSettings({ profile: "parakeet", meetingProfile: "parakeet", soundCues: false, ...settings });
   let items = history;
   let nextId = 0;
   const installed = (profile) => models.includes(profile);
+  const describe = (entry) => {
+    const { name, approxBytes } = outdated.includes(entry.profile) ? entry.replaces : entry;
+    return { name, approxBytes, available: installed(entry.profile) };
+  };
   const available = { whisperAvailable: engines.includes("whisper"), parakeetAvailable: engines.includes("parakeet") };
   return {
     "runtime:inspect": () => ({
       ...available,
-      profiles: Object.fromEntries(Object.keys(MODEL_CATALOG).map((id) => [id, { available: installed(id) }])),
+      profiles: Object.fromEntries(Object.entries(MODEL_CATALOG).map(([id, entry]) => [id, describe(entry)])),
       revision: ollama,
       shortcut: {
         accelerator: stored.shortcut,
@@ -50,8 +54,8 @@ function createAnswers({ settings, history, meetings, models, engines, ollama, n
       ...available,
       modelsDir: "C:\\modelos",
       activeProfile: stored.profile,
-      models: Object.fromEntries(Object.values(MODEL_CATALOG).map(({ profile, name, approxBytes }) =>
-        [profile, { profile, name, approxBytes, available: installed(profile), bytes: approxBytes }])),
+      models: Object.fromEntries(Object.entries(MODEL_CATALOG).map(([profile, entry]) =>
+        [profile, { profile, ...describe(entry), update: outdated.includes(profile) ? entry : null }])),
       ollama,
     }),
     "settings:update": (patch) => {
@@ -123,11 +127,12 @@ function installAudio(getUserMedia) {
 // - settings: over the defaults, in the shape of the settings file
 // - history, meetings: what main has stored, newest first
 // - models, engines: what is installed ("parakeet", "whisper")
+// - outdated: models whose file is still the one the current version replaced
 // - week: words per day, oldest first
 // - answers: by IPC channel, over what the made-up main process says
 // - getUserMedia(constraints, openTrack), storage: the browser's own
 export async function openPanel(t, {
-  settings = {}, history = [], meetings = [], models = ["parakeet"], engines = ["whisper", "parakeet"],
+  settings = {}, history = [], meetings = [], models = ["parakeet"], outdated = [], engines = ["whisper", "parakeet"],
   ollama = { available: false, models: [] }, notices = [], week = [0, 0, 0, 0, 0, 0, 0],
   answers = {}, getUserMedia, storage = {},
 } = {}) {
@@ -135,7 +140,7 @@ export async function openPanel(t, {
   const { window, document, press, Event } = installFakeDom();
   const audio = installAudio(getUserMedia);
   const main = {
-    ...createAnswers({ settings, history, meetings, models, engines, ollama, notices, week }),
+    ...createAnswers({ settings, history, meetings, models, outdated, engines, ollama, notices, week }),
     ...answers,
   };
   const sent = [];

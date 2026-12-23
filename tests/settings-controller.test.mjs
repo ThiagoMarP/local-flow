@@ -332,6 +332,16 @@ test("o primeiro modelo baixado vira o escolhido e é salvo", async (t) => {
   assert.equal(profileSelect.value, "parakeet", "um segundo modelo não troca a escolha");
 });
 
+test("a lista mostra o nome do modelo que está instalado", async (t) => {
+  const { controller, profileSelect } = await setup(t);
+  const option = profileSelect.options.find(({ value }) => value === "parakeet");
+  controller.applyProfileAvailability({ parakeet: { available: true, name: "Parakeet v3 · veloz e preciso" } });
+  assert.equal(option.textContent, "Parakeet v3 · veloz e preciso");
+  controller.applyProfileAvailability({ parakeet: { available: true, name: "Parakeet Ultra · veloz e preciso" } });
+  assert.equal(option.textContent, "Parakeet Ultra · veloz e preciso");
+  assert.equal(document.querySelector("#profileSelectValue").textContent, "Parakeet Ultra · veloz e preciso");
+});
+
 test("modelos conhecidos antes das configurações valem depois que elas chegam", async (t) => {
   const { profileSelect, flush, stored } = await setup(t, { profiles: { fast: { available: true } } });
   assert.equal(profileSelect.value, "fast");
