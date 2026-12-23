@@ -318,7 +318,7 @@ class TestHarness {
             error: "Não foi possível acessar o microfone: Nenhum microfone foi encontrado pelo Windows.",
           }[state] || "Local Flow",
         profile: "standard",
-        elapsedMs: state === "recording" ? 8400 : 0,
+        elapsedMs: { recording: 8400, meeting: 761_000 }[state] || 0,
         level: 0.72,
         manualPaste: requested === "copied",
         hint: process.env.LOCAL_FLOW_CAPSULE_HINT || null,
