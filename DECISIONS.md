@@ -249,3 +249,23 @@ seguinte. A troca não é automática porque são 681 MB de download.
 
 O detector de inglês continua ligado. Ele só refaz a transcrição quando há
 um modelo Whisper instalado; sem nenhum, vale o texto do Parakeet.
+
+## 2026-12-23: Quem instala agora começa com o Parakeet Ultra
+
+O Parakeet Ultra passou a ser o padrão do ditado e das reuniões, e a página
+**Modelos** o mostra primeiro, como recomendado. Vale para instalações novas:
+quem já usa o aplicativo continua com o modelo que escolheu.
+
+O motor dele exige mais do computador que o do Whisper. O aplicativo trata os
+três casos em que ele não rodaria:
+
+- **Sem placa de vídeo utilizável:** o servidor sobe no processador. Um
+  ditado de 10 segundos leva 1,0 s na máquina de desenvolvimento. Antes eram
+  1,7 s, porque o modelo era carregado de novo a cada ditado.
+- **Sem driver de vídeo:** falta `vulkan-1.dll` no Windows e o motor nem abre.
+  O Electron traz uma cópia, que entra no fim do `PATH` do motor.
+- **Processador sem AVX2:** o motor fecha ao abrir. O aplicativo descobre isso
+  pelo nome da biblioteca que o whisper.cpp escolhe, avisa antes do download e
+  recomenda o Small.
+
+Os três foram testados por simulação, não em computadores assim.

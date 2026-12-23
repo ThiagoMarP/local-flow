@@ -13,7 +13,7 @@ seu computador: não é necessário criar conta e o áudio é removido depois do
 - Computador com Windows 10 ou Windows 11, 64 bits.
 - Internet na primeira configuração, para baixar o modelo de voz.
 - Espaço livre para o modelo de voz. A configuração recomendada usa cerca de
-  190 MB para o modelo Small. O modo de revisão por IA é opcional e ocupa mais
+  681 MB para o Parakeet Ultra. O modo de revisão por IA é opcional e ocupa mais
   espaço no computador.
 
 ## 1. Instale o Local Flow
@@ -32,7 +32,9 @@ seu computador: não é necessário criar conta e o áudio é removido depois do
 ## 2. Baixe o modelo de voz
 
 1. No Local Flow, abra a página **Modelos**.
-2. Em **Small · rápido**, clique em **Baixar** e espere terminar.
+2. Em **Parakeet Ultra · veloz e preciso**, marcado como **Recomendado**, clique
+   em **Baixar** e espere terminar. Se o seu processador for antigo, a marca
+   aparece no **Small · rápido**: nesse caso, baixe ele.
 3. O primeiro modelo baixado já entra em uso. Se você baixar outro, clique em
    **Usar este** para trocar.
 
@@ -45,14 +47,14 @@ transcrever e colar o texto.
 Esta é a configuração usada no dia a dia, pensada para responder rápido e ainda
 entregar texto bem pontuado:
 
-- **Modelo de voz:** Small · rápido.
+- **Modelo de voz:** Parakeet Ultra · veloz e preciso.
 - **Tratamento do texto:** Limpo.
 - **Modelo de revisão:** `qwen2.5:3b` no Ollama.
 - **Colar automaticamente:** ligado.
 - **Iniciar com o Windows:** opcional; deixe ligado se quiser que o Local Flow
   já fique disponível na bandeja ao ligar o computador.
 
-O modelo Small faz o reconhecimento da fala. O modo **Limpo** usa uma IA local
+O Parakeet Ultra faz o reconhecimento da fala. O modo **Limpo** usa uma IA local
 para melhorar pontuação, capitalização e pequenas hesitações, sem resumir o
 conteúdo. Se preferir receber exatamente a transcrição bruta, escolha
 **Literal** em vez de Limpo.

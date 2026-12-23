@@ -2,6 +2,9 @@
 
 Este diretório contém a release oficial **v0.1.0** do runtime de inferência da
 NVIDIA para Windows x86_64 com backend **Vulkan** (GPU), que também roda na CPU.
+Precisa de um processador com AVX2 e de `vulkan-1.dll`, que o Windows só tem
+quando o driver de vídeo traz; sem ela o app usa a cópia que vem no Electron
+(`src/main/services/parakeet-engine.cjs`).
 
 - Arquivo de origem:
   <https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.1.0/nemo-speech-0.1.0-windows-x86_64-vulkan.zip>
@@ -12,8 +15,9 @@ NVIDIA para Windows x86_64 com backend **Vulkan** (GPU), que também roda na CPU
 
 Como o app usa:
 
-- O servidor aquecido roda com `--device auto` (GPU quando houver) e
-  `GGML_VK_DISABLE_BFLOAT16=1`: drivers AMD antigos não têm a extensão de
+- O servidor aquecido roda com `--device auto`, que neste motor quer dizer GPU:
+  sem uma placa utilizável ele sai na hora, e o app o sobe com `--device cpu`.
+- `GGML_VK_DISABLE_BFLOAT16=1`: drivers AMD antigos não têm a extensão de
   bfloat16 do Vulkan e, sem essa variável, o dispositivo nem sobe.
 - O CLI é o plano B quando o servidor falha e roda sempre com `--device cpu`.
 - Medido na Radeon 890M (driver de jan/2025): 5,2x mais rápido em ditados
