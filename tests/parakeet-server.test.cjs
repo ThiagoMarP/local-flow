@@ -3,7 +3,7 @@ const { EventEmitter } = require("node:events");
 const test = require("node:test");
 const { ParakeetServer } = require("../src/main/services/parakeet-server.cjs");
 
-function fakeRuntime({ readyAfter = 0, exitOnStart = false, respond } = {}) {
+function fakeRuntime({ readyAfter = 0, exitOnStart = false, exitWithoutCpu = false, respond } = {}) {
   const spawns = [];
   const requests = [];
   const spawnProcess = (executable, args, options) => {
@@ -14,15 +14,16 @@ function fakeRuntime({ readyAfter = 0, exitOnStart = false, respond } = {}) {
       child.killed = true;
       setImmediate(() => child.emit("exit", null));
     };
-    spawns.push({ executable, args, options, child, readyPolls: 0 });
-    if (exitOnStart) setImmediate(() => child.emit("exit", 1));
+    const exits = exitOnStart || (exitWithoutCpu && !args.includes("cpu"));
+    spawns.push({ executable, args, options, child, exits, readyPolls: 0 });
+    if (exits) setImmediate(() => child.emit("exit", 1));
     return child;
   };
   const fetchImpl = async (url, init = {}) => {
     const current = spawns.at(-1);
     if (url.endsWith("/ready")) {
       current.readyPolls += 1;
-      if (exitOnStart || current.child.killed || current.readyPolls <= readyAfter) {
+      if (current.exits || current.child.killed || current.readyPolls <= readyAfter) {
         throw new Error("ECONNREFUSED");
       }
       return { ok: true };
@@ -215,6 +216,31 @@ test("servidor usa a GPU disponível sem exigir bfloat16 do driver", async () =>
   } finally {
     server.dispose();
   }
+});
+
+// Neste motor, "auto" quer dizer GPU: sem placa ele sai na hora, e cada ditado
+// pagaria de novo a carga do modelo pelo CLI.
+test("sem placa de vídeo, o servidor sobe no processador", async () => {
+  const runtime = fakeRuntime({ exitWithoutCpu: true });
+  const ready = [];
+  const server = createServer(runtime, { seesGpu: async () => false, onEvent: (name, data) => ready.push([name, data.device]) });
+  try {
+    assert.equal(await server.transcribe(request()), "Olá.");
+    assert.deepEqual(runtime.spawns.map(({ args }) => args[args.indexOf("--device") + 1]), ["auto", "cpu"]);
+    assert.deepEqual(ready, [["parakeet_server_ready", "cpu"]]);
+  } finally {
+    server.dispose();
+  }
+});
+
+// Com placa, a falha é outra (driver acordando, porta ocupada): insistir no
+// processador deixaria os próximos ditados lentos à toa.
+test("com placa de vídeo, falhar ao subir não troca para o processador", async () => {
+  const runtime = fakeRuntime({ exitWithoutCpu: true });
+  const server = createServer(runtime, { seesGpu: async () => true });
+  await assert.rejects(server.transcribe(request()), /não ficou pronto/);
+  assert.equal(runtime.spawns.length, 1);
+  assert.equal(server.available, false);
 });
 
 // Subir o servidor na GPU leva ~3 s (compilação de shaders). Aquecendo quando a

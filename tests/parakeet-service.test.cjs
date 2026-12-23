@@ -51,7 +51,7 @@ test("prepara WAV e chama o runtime oficial com o modelo local", async () => {
         assert.equal(args[3], "--model");
         assert.equal(args[4], modelPath);
         // O CLI é o plano B quando o servidor (GPU) falha: sempre na CPU.
-        assert.deepEqual(args.slice(5), ["--device", "cpu", "--format", "text"]);
+        assert.deepEqual(args.slice(5), ["--device", "cpu", "--no-warmup", "--format", "text"]);
         assert.deepEqual(await readFile(args[2]), wavBuffer);
         assert.equal(path.dirname(args[2]), options.cwd);
         jobDir = options.cwd;

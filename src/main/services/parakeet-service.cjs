@@ -12,6 +12,7 @@ const {
 } = require("../whisper-service.cjs");
 const { createAbortError, throwIfAborted } = require("./cancellation.cjs");
 const { MODEL_CATALOG, findInstalledModel } = require("./model-installer.cjs");
+const { engineEnv } = require("./parakeet-engine.cjs");
 
 const PARAKEET_PROFILE = "parakeet";
 
@@ -30,7 +31,7 @@ function getParakeetPaths(projectRoot, { parakeetCli, modelsDir } = {}) {
 function runParakeetCli(executable, args, { cwd, timeoutMs = 120000, signal } = {}) {
   throwIfAborted(signal);
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { cwd, windowsHide: true });
+    const child = spawn(executable, args, { cwd, windowsHide: true, env: engineEnv() });
     let stdout = "";
     const stdoutDecoder = new StringDecoder("utf8");
     let settled = false;
@@ -234,6 +235,8 @@ async function transcribeParakeetWav({
         // always runs on the CPU and a GPU problem never stops a dictation.
         "--device",
         "cpu",
+        // Warming up only pays off in a process that stays open.
+        "--no-warmup",
         ...(withTimestamps ? ["--json"] : ["--format", "text"]),
       ],
       { cwd: jobDir, timeoutMs, signal },
