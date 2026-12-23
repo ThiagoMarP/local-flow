@@ -24,6 +24,8 @@ No primeiro uso:
 3. Aguarde a barra de progresso concluir. O primeiro modelo baixado já entra em
    uso, no ditado e nas reuniões.
 
+![Página Modelos na primeira abertura, com o Parakeet Ultra recomendado](images/models-first-run.webp)
+
 Os outros modelos também funcionam em português:
 
 - **Small · rápido** (~190 MB): o menor download.
