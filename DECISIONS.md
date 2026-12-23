@@ -269,3 +269,21 @@ três casos em que ele não rodaria:
   recomenda o Small.
 
 Os três foram testados por simulação, não em computadores assim.
+
+## 2026-12-23: A cápsula virou cinco barrinhas, embaixo na tela
+
+A névoa colorida com a logo deu lugar a uma pílula pequena com cinco barras
+brancas, escolhida entre oito opções mais simples. As barras sobem com a voz,
+viram pontos que andam enquanto o texto é preparado e fecham num visto quando
+ele é colado. Palavras só aparecem quando há algo a saber ou a fazer: a dica
+do Esc, a contagem final, o microfone sem som, o Ctrl+V e o erro.
+
+![Cápsula antes e depois](docs/images/capsule-before-after.webp)
+
+No ditado ela fica embaixo, no centro. Na reunião continua no topo até a
+transcrição acabar, porque o Meet e o Zoom têm os botões embaixo, no meio, e
+ela ficaria sobre eles a reunião inteira.
+
+A pílula é presa ao topo da janela dela, não ao meio. Num segundo monitor com
+escala menor, o Windows faz a janela mais alta do que o pedido (71 px em vez
+de 52), e a pílula sairia do lugar.

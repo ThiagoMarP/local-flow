@@ -71,8 +71,11 @@ Pressione **Esc** durante a gravação ou transcrição do ditado para cancelar
 antes da colagem. Depois que o texto já foi enviado ao campo, o Esc não desfaz
 a inserção.
 
-Enquanto o ditado está ativo, a bolinha flutuante aparece no topo do monitor
-onde está o cursor e muda de monitor quando você move o mouse para outra tela.
+Enquanto você dita, uma cápsula pequena aparece embaixo, no centro do monitor
+onde está o cursor, e muda de monitor junto com o mouse. As barrinhas sobem com
+a sua voz, viram pontos enquanto o texto é preparado e fecham num visto quando
+ele é colado. Em reuniões a cápsula fica no topo da tela, para não cobrir os
+botões do Meet e do Zoom.
 
 No painel, **Cancelar** encerra o ditado sem transcrever. Se uma transcrição
 falhar, **Tentar de novo** aproveita a mesma fala.

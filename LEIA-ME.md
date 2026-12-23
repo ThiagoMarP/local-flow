@@ -49,8 +49,8 @@ reuniões continuam **transcrevendo e separando as falas** — só não geram a 
   a transcrição é enviada ao campo onde você estava digitando. No painel, use
   **Cancelar** se não quiser transcrever o áudio atual. Você também
   pode pressionar **Esc** enquanto grava ou transcreve para cancelar antes da
-  colagem. A bolinha flutuante acompanha o monitor onde está o cursor durante
-  o ditado.
+  colagem. Enquanto você fala, uma cápsula com cinco barrinhas aparece embaixo,
+  no centro do monitor onde está o cursor. Em reuniões ela fica no topo da tela.
 - **Reunião:** aperte **Ctrl + Alt + R** para começar a gravar (sua voz + o áudio do
   PC); aperte de novo para parar. Também há os botões **Gravar reunião** e
   **Parar reunião** na página **Reuniões**. A transcrição aparece ali depois do
