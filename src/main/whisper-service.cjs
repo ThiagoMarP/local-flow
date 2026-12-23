@@ -307,7 +307,7 @@ async function transcribeWav({
     await access(modelPath);
   } catch {
     throwIfAborted(signal);
-    // "Medium · padrão"
+    // "Medium · equilibrado"
     const [name] = MODEL_CATALOG[profile].name.split(" · ");
     const error = new Error(
       `O modelo ${name} ainda não foi baixado. Baixe-o em Modelos antes de ditar.`,

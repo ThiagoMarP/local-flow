@@ -85,7 +85,8 @@ export function createSetupController({
   let autoDecided = false;
   let downloading = null;
   let activeProfile = null;
-  let engines = { whisperReady: true, parakeetReady: true };
+  let installed = 0;
+  let engines = { whisperReady: true, parakeetReady: true, parakeetSupported: true };
   const lastModels = new Map();
   const engineLabel = whisperEngineStatus.querySelector("span:last-child");
 
@@ -147,11 +148,18 @@ export function createSetupController({
     entry.note.textContent = text;
   }
 
+  function canRun(profile) {
+    if (profile !== "parakeet") return engines.whisperReady;
+    return engines.parakeetReady && engines.parakeetSupported;
+  }
+
   function renderModel(model) {
-    lastModels.set(model.profile, model);
     const entry = ensureItem(model);
-    const engineReady =
-      model.profile === "parakeet" ? engines.parakeetReady : engines.whisperReady;
+    const engineReady = canRun(model.profile);
+    // Where someone new should start. A computer that cannot run Parakeet starts
+    // with the lightest Whisper.
+    const recommended = !model.available && engineReady &&
+      model.profile === (canRun("parakeet") ? "parakeet" : "fast");
     const actions = modelRowActions(model, {
       activeProfile,
       downloading,
@@ -167,6 +175,7 @@ export function createSetupController({
     entry.useButton.setAttribute("aria-label", `Usar este: ${shortModelName(model.name)}`);
     entry.li.dataset.available = String(model.available);
     entry.li.dataset.active = String(actions.active);
+    entry.li.dataset.recommended = String(recommended);
     entry.progress.classList.toggle("active", isDownloading);
     entry.progress.hidden = !isDownloading;
     if (!isDownloading) {
@@ -179,6 +188,9 @@ export function createSetupController({
     // With no engine at all, the notice above the list says it once for all.
     const someEngine = engines.whisperReady || engines.parakeetReady;
     if (error) showNote(entry, "error", error);
+    else if (model.profile === "parakeet" && !engines.parakeetSupported) {
+      showNote(entry, "warning", "Este modelo precisa de um processador mais novo que o deste computador. Os outros funcionam.");
+    }
     else if (!engineReady && someEngine) {
       showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
     }
@@ -192,6 +204,10 @@ export function createSetupController({
     const link = isDownloading ? " download do" : update ? " para" : "";
     entry.button.setAttribute("aria-label", `${actions.main.label}${link} ${target}`);
     entry.button.dataset.role = actions.main.role;
+    // With nothing installed, one of the "Baixar" stands out.
+    const lead = recommended && !installed && !isDownloading;
+    entry.button.classList.toggle("primary", lead);
+    entry.button.classList.toggle("secondary", !lead);
     entry.button.disabled = actions.main.disabled;
     entry.useButton.hidden = !actions.use;
     entry.useButton.disabled = actions.use ? actions.use.disabled : true;
@@ -227,22 +243,20 @@ export function createSetupController({
 
     const whisperReady = Boolean(status.whisperAvailable);
     const parakeetReady = Boolean(status.parakeetAvailable);
-    engines = { whisperReady, parakeetReady };
+    engines = { whisperReady, parakeetReady, parakeetSupported: status.parakeetSupported !== false };
     modelsDirPath.textContent = `Pasta dos modelos: ${status.modelsDir}`;
     modelsDirPath.title = status.modelsDir;
 
     const models = Object.values(status.models);
-    let available = 0;
-    for (const model of models) {
-      renderModel(model);
-      if (model.available) available += 1;
-    }
-    summaryStatus.textContent = `${available} de ${models.length} instalados`;
+    installed = models.filter((model) => model.available).length;
+    for (const model of models) lastModels.set(model.profile, model);
+    renderAll();
+    summaryStatus.textContent = `${installed} de ${models.length} instalados`;
     const enginesReady = whisperReady && parakeetReady;
-    whisperEngineStatus.classList.toggle("is-ready", enginesReady && available > 0);
+    whisperEngineStatus.classList.toggle("is-ready", enginesReady && installed > 0);
     whisperEngineStatus.classList.toggle("error", !enginesReady);
-    whisperEngineStatus.classList.toggle("is-first-run", !available);
-    engineLabel.textContent = engineMessage({ ...engines, installed: available });
+    whisperEngineStatus.classList.toggle("is-first-run", !installed);
+    engineLabel.textContent = engineMessage({ whisperReady, parakeetReady, installed });
 
     if (!autoDecided) {
       autoDecided = true;

@@ -2194,15 +2194,26 @@ input.rule-target {
   border-radius: 0 0 9px 9px;
 }
 
-.model-item[data-active="true"] .model-info strong::after {
+.model-item[data-active="true"] .model-info strong::after,
+.model-item[data-recommended="true"] .model-info strong::after {
   margin-left: 10px;
   padding: 2px 7px;
   border-radius: var(--radius-small);
-  background: rgba(111, 224, 169, 0.16);
-  color: #a9efcb;
   font-size: 12px;
   font-weight: 400;
+}
+
+.model-item[data-active="true"] .model-info strong::after {
+  background: rgba(111, 224, 169, 0.16);
+  color: #a9efcb;
   content: "Em uso";
+}
+
+/* Not green: green says that something works, and this is not here yet. */
+.model-item[data-recommended="true"] .model-info strong::after {
+  background: rgba(77, 159, 255, 0.18);
+  color: #a9d2ff;
+  content: "Recomendado";
 }
 
 .model-meta {

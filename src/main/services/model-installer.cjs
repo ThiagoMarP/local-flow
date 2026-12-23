@@ -13,32 +13,9 @@ const FREE_SPACE_MARGIN = 200 * 1024 * 1024;
 // Whisper profiles match MODEL_FILES in whisper-service.cjs. Parakeet uses a
 // separate engine. Every file is pinned to a revision, a size and a hash: a
 // resumed download is only safe when the result can be verified. `replaces` is
-// the file an earlier version of the app downloaded for the same profile.
+// the file an earlier version of the app downloaded for the same profile. The
+// panel lists the models in this order.
 const MODEL_CATALOG = Object.freeze({
-  fast: {
-    profile: "fast",
-    name: "Small · rápido",
-    file: "ggml-small-q5_1.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
-    approxBytes: 190085487,
-    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
-  },
-  standard: {
-    profile: "standard",
-    name: "Medium · padrão",
-    file: "ggml-medium-q5_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin",
-    approxBytes: 539212467,
-    sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
-  },
-  accurate: {
-    profile: "accurate",
-    name: "Large V3 Turbo · precisão",
-    file: "ggml-large-v3-turbo-q5_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
-    approxBytes: 574041195,
-    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-  },
   parakeet: {
     profile: "parakeet",
     name: "Parakeet Ultra · veloz e preciso",
@@ -51,6 +28,30 @@ const MODEL_CATALOG = Object.freeze({
       file: "parakeet-tdt-0.6b-v3.q8_0.gguf",
       approxBytes: 713975456,
     },
+  },
+  fast: {
+    profile: "fast",
+    name: "Small · rápido",
+    file: "ggml-small-q5_1.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+    approxBytes: 190085487,
+    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+  },
+  standard: {
+    profile: "standard",
+    name: "Medium · equilibrado",
+    file: "ggml-medium-q5_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin",
+    approxBytes: 539212467,
+    sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+  },
+  accurate: {
+    profile: "accurate",
+    name: "Large V3 Turbo · precisão",
+    file: "ggml-large-v3-turbo-q5_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+    approxBytes: 574041195,
+    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
   },
 });
 

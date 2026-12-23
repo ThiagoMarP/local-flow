@@ -10,6 +10,7 @@ const {
   SettingsStore,
   normalizeSettings,
 } = require("../src/main/services/settings-store.cjs");
+const { MODEL_CATALOG } = require("../src/main/services/model-installer.cjs");
 
 test("normaliza configurações fora do schema", () => {
   const settings = normalizeSettings({
@@ -29,7 +30,7 @@ test("normaliza configurações fora do schema", () => {
       { trigger: "assinatura", expansion: "Atenciosamente,\nMarcos" },
     ],
   });
-  assert.equal(settings.profile, "standard");
+  assert.equal(settings.profile, "parakeet");
   assert.deepEqual(settings.vocabulary, ["Ollama", "42"]);
   assert.equal(settings.maxRecordingSeconds, 600);
   assert.equal(settings.autoPaste, true);
@@ -65,7 +66,22 @@ test("aceita Parakeet no ditado e nas reuniões", () => {
   const settings = normalizeSettings({ profile: "parakeet", meetingProfile: "parakeet" });
   assert.equal(settings.profile, "parakeet");
   assert.equal(settings.meetingProfile, "parakeet");
-  assert.equal(normalizeSettings({ meetingProfile: "outro" }).meetingProfile, "fast");
+  assert.equal(normalizeSettings({ meetingProfile: "outro" }).meetingProfile, DEFAULT_SETTINGS.meetingProfile);
+});
+
+// Um padrão diferente nas reuniões pediria um segundo download para gravar.
+test("quem instala começa com um modelo só, no ditado e nas reuniões", () => {
+  assert.equal(DEFAULT_SETTINGS.profile, "parakeet");
+  assert.equal(DEFAULT_SETTINGS.meetingProfile, DEFAULT_SETTINGS.profile);
+  assert.equal(Object.keys(MODEL_CATALOG)[0], DEFAULT_SETTINGS.profile, "é o primeiro da lista");
+});
+
+// O padrão mudou do Medium para o Parakeet em 23/12/2026.
+test("quem já usava outro modelo continua nele", async () => {
+  const { filePath } = await settingsFile({ version: 9, profile: "standard", meetingProfile: "fast" });
+  const settings = await new SettingsStore({ filePath }).load();
+  assert.equal(settings.profile, "standard");
+  assert.equal(settings.meetingProfile, "fast");
 });
 
 test("aceita o modo experimental sem alterar o padrão literal", () => {
@@ -196,7 +212,7 @@ test("arquivo ilegível abre no padrão, avisa e nunca é sobrescrito", async ()
   assert.equal(store.unreadable, true);
   assert.match(store.notice, /Nada foi apagado/);
   await assert.rejects(store.update({ profile: "fast" }), /nada foi salvo/);
-  assert.equal(store.get().profile, "standard");
+  assert.equal(store.get().profile, "parakeet");
   assert.deepEqual(await readdir(directory), ["settings.json"]);
 
   await rm(filePath, { recursive: true });
@@ -240,7 +256,7 @@ test("um salvamento que falha não muda a memória nem trava o próximo", async 
     throw Object.assign(new Error("cheio"), { code: "ENOSPC" });
   });
   await assert.rejects(store.update({ profile: "fast" }), { code: "ENOSPC" });
-  assert.equal(store.get().profile, "standard");
+  assert.equal(store.get().profile, "parakeet");
   mock.mock.restore();
   assert.equal((await store.update({ autoPaste: false })).autoPaste, false);
 });

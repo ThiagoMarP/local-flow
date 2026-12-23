@@ -207,6 +207,34 @@ test("mecanismo ausente avisa só nas linhas que dependem dele", async () => {
   assert.equal(row(1).main.disabled, true);
 });
 
+// Quem abre pela primeira vez vê quatro modelos e não tem como saber qual baixar.
+test("o Parakeet é o recomendado até ser baixado", async () => {
+  const { row, models, controller } = await setup();
+  const marks = () => [row(0), row(1)].map(({ node, main }) => [node.dataset.recommended, main.classList.contains("primary")]);
+  assert.deepEqual(marks(), [["false", false], ["true", true]]);
+  row(1).main.click();
+  assert.equal(row(1).main.textContent, "Cancelar");
+  assert.equal(row(1).main.classList.contains("primary"), false, "cancelar não se destaca");
+  models.fast.available = true;
+  await controller.refresh();
+  assert.deepEqual(marks()[1], ["true", false], "quem já tem um modelo só vê a etiqueta");
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.deepEqual(marks(), [["false", false], ["false", false]]);
+});
+
+test("num processador que não roda o Parakeet, avisa antes de baixar e recomenda o Small", async () => {
+  const { row, engine } = await setup({ parakeetSupported: false });
+  assert.equal(row(1).main.disabled, true);
+  assert.equal(row(1).note.dataset.tone, "warning");
+  assert.match(row(1).note.textContent, /processador mais novo.*Os outros funcionam/);
+  assert.equal(row(1).node.dataset.recommended, "false");
+  assert.equal(row(0).node.dataset.recommended, "true");
+  assert.equal(row(0).main.disabled, false);
+  // Reinstalar não resolveria.
+  assert.equal(engine.textContent, "Falta só baixar um modelo para começar");
+});
+
 test("usar um modelo não perde o foco quando o botão some", async () => {
   const { row, models, controller, document } = await setup();
   models.fast.available = true;

@@ -319,15 +319,17 @@ test("o status só diz Salvo quando a fila acaba", async (t) => {
 });
 
 // Achado 9
-test("o primeiro modelo baixado vira o escolhido e é salvo", async (t) => {
-  const { controller, profileSelect, flush, stored, patches } = await setup(t, { profiles: {} });
+test("o primeiro modelo baixado vira o escolhido, no ditado e nas reuniões, e é salvo", async (t) => {
+  const { controller, profileSelect, meetingProfileSelect, flush, stored, patches } = await setup(t, { profiles: {} });
   await flush();
   assert.equal(patches.length, 0, "sem modelo nenhum, nada muda");
   assert.equal(controller.applyProfileAvailability({ parakeet: { available: true }, standard: { available: false } }), 1);
   assert.equal(profileSelect.value, "parakeet");
+  assert.equal(meetingProfileSelect.value, "parakeet");
   assert.equal(profileSelect.options[0].dataset.note, "não baixado");
   await flush();
   assert.equal(stored.profile, "parakeet");
+  assert.equal(stored.meetingProfile, "parakeet");
   controller.applyProfileAvailability({ parakeet: { available: true }, standard: { available: true } });
   assert.equal(profileSelect.value, "parakeet", "um segundo modelo não troca a escolha");
 });
