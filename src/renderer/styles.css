@@ -1156,6 +1156,48 @@ textarea:focus {
   font-size: 12.5px;
 }
 
+/* What the app had to recover while opening. */
+.app-notice {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.app-notice p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* A sentence under the control it is about. */
+.field-note {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.field-note[data-tone="warning"] {
+  color: var(--warning);
+}
+
+.field-note[data-tone="error"] {
+  color: var(--danger-text);
+}
+
+.rule-undo .field-note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+
 .settings-save-status {
   flex: 0 0 auto;
   color: var(--accent);
@@ -1296,13 +1338,16 @@ textarea:focus {
 }
 
 .select-option:hover,
-.select-option:focus-visible {
+.select-option[data-active="true"] {
   background: #ffffff12;
   color: var(--text);
 }
 
-.select-option:focus-visible {
-  outline-offset: -2px;
+.select-note {
+  flex: 1 1 auto;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: right;
 }
 
 .select-option[aria-selected="true"] {

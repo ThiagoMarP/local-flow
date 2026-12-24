@@ -160,3 +160,43 @@ test("get traz as falas com horário quando existem", async () => {
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test("canRetryTranscription exige falha e áudio no disco", async () => {
+  const base = await tempBase();
+  try {
+    const cases = {
+      "2026-06-30T10-00-00-000Z": ["failed", true, true],
+      "2026-06-30T10-00-01-000Z": ["partial", true, true],
+      "2026-06-30T10-00-02-000Z": ["done", true, false],
+      "2026-06-30T10-00-03-000Z": ["failed", false, false],
+    };
+    for (const [id, [state, audio]] of Object.entries(cases)) {
+      await mkdir(path.join(base, id, "chunks", audio ? "000000" : ""), { recursive: true });
+      await writeFile(path.join(base, id, "meta.json"), JSON.stringify({ state }));
+    }
+    const store = new MeetingStore({ baseDir: base });
+    for (const meeting of await store.list()) {
+      assert.strictEqual(meeting.canRetryTranscription, cases[meeting.id][2], meeting.id);
+      assert.strictEqual((await store.get(meeting.id)).canRetryTranscription, cases[meeting.id][2]);
+    }
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("data sai do nome da pasta com sufixo e o motivo da falta de resumo aparece", async () => {
+  const base = await tempBase();
+  try {
+    const id = "2026-06-30T19-11-05-350Z-1a2b3c4d";
+    await mkdir(path.join(base, id));
+    await writeFile(path.join(base, id, "transcript.txt"), "[Você] oi");
+    await writeFile(path.join(base, id, "meta.json"), JSON.stringify({ state: "done", summaryError: "Abra o Ollama." }));
+    const store = new MeetingStore({ baseDir: base });
+    const meeting = await store.record(id);
+    assert.strictEqual(meeting.at, Date.parse("2026-06-30T19:11:05.350Z"));
+    assert.strictEqual(meeting.summaryError, "Abra o Ollama.");
+    assert.strictEqual((await store.saveSummary(id, "# Ata")).summaryError, null);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

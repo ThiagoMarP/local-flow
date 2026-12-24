@@ -44,3 +44,25 @@ test("log gravado não contém texto ditado", async () => {
   assert.equal(raw.includes("conteúdo privado"), false);
   assert.equal(raw.includes("[REDACTED]"), true);
 });
+
+// O erro de um motor que falhou depois de transcrever traz o texto na saída, e
+// o erro de JSON cita o trecho que não conseguiu ler.
+test("log de erro não leva o texto que vem junto da mensagem", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lf-logs-"));
+  const logger = new PrivacyLogger({ directory });
+  await logger.error("engine", new Error("Motor falhou (1)\nminha senha\n at segredo"));
+  let syntaxError;
+  try {
+    JSON.parse("minha senha");
+  } catch (error) {
+    syntaxError = error;
+  }
+  await logger.error("json", syntaxError);
+  const raw = await readFile(path.join(directory, "local-flow.jsonl"), "utf8");
+  assert.doesNotMatch(raw, /senha|segredo/);
+  const [engine, json] = raw.trim().split("\n").map((line) => JSON.parse(line).metadata);
+  assert.equal(engine.errorMessage, "Motor falhou (1)");
+  assert.match(engine.errorStack, /^at .*privacy-logger\.test\.cjs:\d+:\d+/);
+  assert.equal(json.errorName, "SyntaxError");
+  assert.equal(json.errorMessage, null);
+});

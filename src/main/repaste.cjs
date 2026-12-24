@@ -45,6 +45,12 @@ class LastTranscriptionPaster {
         target,
         this.settingsStore.get(),
       );
+      if (insertion.reason === "clipboard-busy") {
+        // Neither pasted nor copied: "Use Ctrl+V" would paste something else.
+        await this.logger?.warn?.("last_transcription_clipboard_busy");
+        this.show({ state: "error", message: "Área de cópia ocupada" });
+        return "failed";
+      }
       this.show({
         state: "success",
         message: insertion.autoPasted ? "Colado" : "Use Ctrl+V",

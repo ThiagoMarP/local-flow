@@ -8,11 +8,14 @@ function isWithin(baseDir, target) {
 
 async function cleanOldEntries({
   baseDir,
-  prefix,
+  prefix = "",
+  suffix = "",
   olderThanMs,
   now = Date.now(),
   logger,
 }) {
+  // Without a filter this would empty the whole folder.
+  if (!prefix && !suffix) throw new Error("prefix ou suffix é obrigatório.");
   let names;
   try {
     names = await readdir(baseDir);
@@ -23,7 +26,7 @@ async function cleanOldEntries({
 
   let removed = 0;
   for (const name of names) {
-    if (!name.startsWith(prefix)) continue;
+    if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue;
     const target = path.join(baseDir, name);
     if (!isWithin(baseDir, target)) continue;
     try {

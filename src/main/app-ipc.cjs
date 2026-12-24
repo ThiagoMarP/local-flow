@@ -1,4 +1,12 @@
 const { PersonalizationService } = require("./services/personalization-service.cjs");
+const { normalizeSettings } = require("./services/settings-store.cjs");
+
+// The page that explains, or solves, the error the capsule was showing.
+function pageForError(message) {
+  if (/reunião/i.test(message)) return "meetings";
+  if (/modelo de voz|ainda não foi baixado/i.test(message)) return "models";
+  return "home";
+}
 
 // IPC for the dashboard that is not dictation or meetings: runtime status,
 // history, settings, clipboard and window visibility.
@@ -12,6 +20,7 @@ function registerAppIpc({
   revisionService,
   settingsStore,
   historyStore,
+  usageStore,
   loginItemService,
   canManageLoginItem,
   windowManager,
@@ -42,6 +51,8 @@ function registerAppIpc({
       },
       settings: settingsStore.getPublic(),
       loginItem: canManageLoginItem ? loginItemService.get() : null,
+      // What had to be recovered, in sentences ready to show. Usually empty.
+      notices: [settingsStore.notice, historyStore?.notice].filter(Boolean),
     };
   });
 
@@ -68,55 +79,65 @@ function registerAppIpc({
     historyStore ? historyStore.clear() : false,
   );
 
+  ipcMain.handle("usage:summary", () => usageStore.summary());
+
   ipcMain.handle("settings:get", () => settingsStore.getPublic());
+  // In the order they are applied. Each update() puts the previous shortcut
+  // back by itself when the new one is taken.
+  const shortcutSettings = [
+    {
+      key: "shortcut",
+      update: (value) => shortcuts.update(value),
+      format: (value) => shortcuts.format(value),
+    },
+    {
+      key: "repasteShortcut",
+      update: (value) => shortcuts.updateRepaste(value),
+      format: (value) => shortcuts.formatRepaste(value),
+    },
+    {
+      key: "meetingShortcut",
+      update: (value) => shortcuts.updateMeeting(value),
+      format: (value) => shortcuts.formatMeeting(value),
+    },
+  ];
+
   ipcMain.handle("settings:update", async (_event, patch) => {
     const previous = settingsStore.get();
-    const desiredShortcut = patch?.shortcut || previous.shortcut;
-    if (
-      desiredShortcut !== previous.shortcut &&
-      !shortcuts.update(desiredShortcut)
-    ) {
-      throw new Error(`${shortcuts.format(desiredShortcut)} já está em uso.`);
-    }
-    const desiredRepaste = patch?.repasteShortcut || previous.repasteShortcut;
-    if (
-      desiredRepaste !== previous.repasteShortcut &&
-      !shortcuts.updateRepaste(desiredRepaste)
-    ) {
-      if (desiredShortcut !== previous.shortcut) {
-        shortcuts.update(previous.shortcut);
-      }
-      throw new Error(`${shortcuts.formatRepaste(desiredRepaste)} já está em uso.`);
-    }
+    const desired = normalizeSettings({ ...previous, ...patch });
+    // All or nothing: a shortcut that cannot be registered, or a save that
+    // fails, undoes the shortcuts already changed.
+    const changed = [];
+    let next;
     try {
-      const next = await settingsStore.update(patch || {});
-      if (next.meetingShortcut !== previous.meetingShortcut) {
-        shortcuts.replaceMeeting(next.meetingShortcut);
+      for (const item of shortcutSettings) {
+        if (desired[item.key] === previous[item.key]) continue;
+        if (!item.update(desired[item.key])) {
+          throw new Error(`${item.format(desired[item.key])} já está em uso.`);
+        }
+        changed.push(item);
       }
-      setActiveProfile(next.profile);
-      if (next.launchAtLogin !== previous.launchAtLogin && canManageLoginItem) {
-        loginItemService.apply(next.launchAtLogin);
-      }
-      windowManager.setProfile(getActiveProfile());
-      windowManager.setRevisionMode(next.revisionMode);
-      windowManager.setRevisionEnabled(next.revisionEnabled);
-      applyUiState({
-        ...windowManager.currentUiState,
-        profile: getActiveProfile(),
-      });
-      await logger.info("settings_updated", {
-        changedKeys: Object.keys(patch || {}),
-      });
-      return settingsStore.getPublic();
+      next = await settingsStore.update(patch || {});
     } catch (error) {
-      if (desiredShortcut !== previous.shortcut) {
-        shortcuts.update(previous.shortcut);
-      }
-      if (desiredRepaste !== previous.repasteShortcut) {
-        shortcuts.updateRepaste(previous.repasteShortcut);
-      }
+      for (const item of changed.reverse()) item.update(previous[item.key]);
       throw error;
     }
+
+    setActiveProfile(next.profile);
+    if (next.launchAtLogin !== previous.launchAtLogin && canManageLoginItem) {
+      loginItemService.apply(next.launchAtLogin);
+    }
+    windowManager.setProfile(getActiveProfile());
+    windowManager.setRevisionMode(next.revisionMode);
+    windowManager.setRevisionEnabled(next.revisionEnabled);
+    applyUiState({
+      ...windowManager.currentUiState,
+      profile: getActiveProfile(),
+    });
+    await logger.info("settings_updated", {
+      changedKeys: Object.keys(patch || {}),
+    });
+    return settingsStore.getPublic();
   });
 
   // Settings "Testar as regras": same service a dictation uses.
@@ -128,21 +149,6 @@ function registerAppIpc({
       snippets: payload?.snippets,
     }),
   );
-
-  ipcMain.handle("settings:reset", async () => {
-    const previous = settingsStore.get();
-    const defaults = await settingsStore.reset();
-    shortcuts.update(defaults.shortcut);
-    shortcuts.updateRepaste(defaults.repasteShortcut);
-    setActiveProfile(defaults.profile);
-    windowManager.setProfile(getActiveProfile());
-    windowManager.setRevisionMode(defaults.revisionMode);
-    windowManager.setRevisionEnabled(defaults.revisionEnabled);
-    if (previous.launchAtLogin && canManageLoginItem) {
-      loginItemService.apply(false);
-    }
-    return settingsStore.getPublic();
-  });
 
   ipcMain.handle("selftest:report", (_event, result) => {
     if (process.env.LOCAL_FLOW_MIC_SELF_TEST !== "1") {
@@ -157,10 +163,7 @@ function registerAppIpc({
   ipcMain.handle("capsule:action", (_event, action) => {
     const message = windowManager.currentUiState.message;
     windowManager.dismissCapsule();
-    // Clicking an error opens the page that shows its full message.
-    if (action === "open") {
-      windowManager.openDashboardPage(/reunião/i.test(message) ? "meetings" : "home");
-    }
+    if (action === "open") windowManager.openDashboardPage(pageForError(message));
     logger.info("capsule_dismissed", {
       action: ["discard", "open"].includes(action) ? action : "confirm",
     });

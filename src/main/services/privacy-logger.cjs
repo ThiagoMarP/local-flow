@@ -29,6 +29,32 @@ function sanitizeMetadata(value, key = "") {
   return String(value).slice(0, 300);
 }
 
+// Only the first line: the following ones are the output of another program
+// (an engine that failed after printing the transcription). A JSON syntax
+// error quotes the content it could not parse, so its message is dropped.
+function safeErrorMessage(error) {
+  if (!error?.message || error instanceof SyntaxError || error.name === "SyntaxError") {
+    return null;
+  }
+  return String(error.message).split(/\r?\n/)[0];
+}
+
+// Three frames point at the file:line that threw. The stack starts by
+// repeating the message, which can span lines, so it is cut out first.
+function safeErrorStack(error) {
+  if (!error?.stack) return null;
+  let stack = String(error.stack);
+  const message = String(error.message || "");
+  const start = message ? stack.indexOf(message) : -1;
+  if (start >= 0) stack = stack.slice(start + message.length);
+  return stack
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^at .+:\d+:\d+\)?$/.test(line))
+    .slice(0, 3)
+    .join(" | ") || null;
+}
+
 class PrivacyLogger {
   constructor({
     directory,
@@ -59,19 +85,10 @@ class PrivacyLogger {
       errorName: error?.name || "Error",
       errorCode: error?.code || null,
       // Without these, every failure logs as a bare "TypeError" and is
-      // impossible to diagnose after the fact. Neither field can carry
-      // dictated speech: transcripts travel in the JSON file whisper writes,
-      // never through an Error. sanitizeMetadata still truncates both.
-      errorMessage: error?.message ? String(error.message) : null,
-      // Only the frames — the first line of a stack repeats the message, and
-      // three frames is enough to point at the file:line that threw.
-      errorStack: error?.stack
-        ? String(error.stack)
-            .split("\n")
-            .slice(1, 4)
-            .map((line) => line.trim())
-            .join(" | ")
-        : null,
+      // impossible to diagnose after the fact. Both drop the parts where user
+      // content can travel; sanitizeMetadata still truncates them.
+      errorMessage: safeErrorMessage(error),
+      errorStack: safeErrorStack(error),
     });
   }
 

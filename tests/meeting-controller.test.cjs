@@ -37,10 +37,8 @@ test("gera o resumo depois com o modelo das configurações", async () => {
   const result = await controller.regenerateSummary("m1");
   assert.equal(result.summary, "## Resumo");
   assert.deepEqual(calls.saved, [{ id: "m1", markdown: "## Resumo" }]);
-  assert.deepEqual(calls.summarized[0], {
-    transcript: "[Você] oi",
-    options: { model: "qwen2.5:3b" },
-  });
+  assert.equal(calls.summarized[0].transcript, "[Você] oi");
+  assert.equal(calls.summarized[0].options.model, "qwen2.5:3b");
 });
 
 test("Ollama fechado vira mensagem clara e nada é gravado", async () => {

@@ -1,9 +1,15 @@
 const { spawn } = require("node:child_process");
-const { access, mkdir, mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { access, mkdir, mkdtemp, writeFile } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { StringDecoder } = require("node:string_decoder");
-const { stripNonSpeech, validateWav } = require("../whisper-service.cjs");
+const {
+  engineExitError,
+  parseEngineJson,
+  removeJobDir,
+  stripNonSpeech,
+  validateWav,
+} = require("../whisper-service.cjs");
 const { createAbortError, throwIfAborted } = require("./cancellation.cjs");
 
 const PARAKEET_PROFILE = "parakeet";
@@ -26,9 +32,7 @@ function runParakeetCli(executable, args, { cwd, timeoutMs = 120000, signal } = 
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd, windowsHide: true });
     let stdout = "";
-    let stderr = "";
     const stdoutDecoder = new StringDecoder("utf8");
-    const stderrDecoder = new StringDecoder("utf8");
     let settled = false;
     let aborted = false;
     let timedOut = false;
@@ -58,16 +62,14 @@ function runParakeetCli(executable, args, { cwd, timeoutMs = 120000, signal } = 
     child.stdout.on("data", (chunk) => {
       stdout += stdoutDecoder.write(chunk);
     });
-    child.stderr.on("data", (chunk) => {
-      stderr += stderrDecoder.write(chunk);
-    });
+    // Drained so the pipe never fills; the content is not kept.
+    child.stderr.resume();
     child.once("error", (error) => {
       finish(aborted || signal?.aborted ? createAbortError() : error);
     });
     child.once("close", (code) => {
       if (settled) return;
       stdout += stdoutDecoder.end();
-      stderr += stderrDecoder.end();
       if (aborted || signal?.aborted) {
         finish(createAbortError());
         return;
@@ -79,11 +81,7 @@ function runParakeetCli(executable, args, { cwd, timeoutMs = 120000, signal } = 
         return;
       }
       if (code !== 0) {
-        finish(
-          new Error(
-            `O Parakeet terminou com código ${code}. ${stderr || stdout}`.trim(),
-          ),
-        );
+        finish(engineExitError("Parakeet", code));
         return;
       }
       finish(null, stdout);
@@ -244,10 +242,10 @@ async function transcribeParakeetWav({
     );
     throwIfAborted(signal);
     if (!withTimestamps) return finish(stdout, startedAt);
-    const parsed = JSON.parse(stdout);
+    const parsed = parseEngineJson("Parakeet", stdout);
     return finish(String(parsed?.text || ""), startedAt, parsed?.words);
   } finally {
-    await rm(jobDir, { recursive: true, force: true });
+    await removeJobDir(jobDir);
   }
 }
 

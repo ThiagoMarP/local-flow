@@ -171,3 +171,41 @@ test("cancelamento durante revisão descarta resultado concluído na corrida", a
     { name: "AbortError", code: "ABORT_ERR" },
   );
 });
+
+function vocabularyPipeline(text, seen = []) {
+  return new TranscriptionPipeline({
+    transcribeWav: async () => ({ text }),
+    revisionService: {
+      revise: async (value) => {
+        seen.push(value);
+        return { text: value, mode: "literal", applied: false, fallback: false, reason: null };
+      },
+    },
+  });
+}
+
+test("vocabulário corrige a grafia antes da revisão e conta as trocas", async () => {
+  const seen = [];
+  const result = await vocabularyPipeline("usa type script no git hub", seen).run({
+    wavBuffer: Buffer.from("wav"),
+    vocabulary: ["TypeScript", "GitHub"],
+  });
+  assert.deepEqual(seen, ["usa TypeScript no GitHub"]);
+  assert.equal(result.text, "usa TypeScript no GitHub");
+  assert.equal(result.originalText, "usa type script no git hub");
+  assert.equal(result.personalization.vocabularyApplied, 2);
+
+  const plain = await vocabularyPipeline("bom dia").run({ wavBuffer: Buffer.from("wav") });
+  assert.equal(plain.personalization.vocabularyApplied, 0);
+});
+
+test("regra do usuário e gatilho de snippet vencem o vocabulário", async () => {
+  const result = await vocabularyPipeline("abre o ts e cola meu git hub").run({
+    wavBuffer: Buffer.from("wav"),
+    vocabulary: ["TypeScript", "GitHub"],
+    replacements: [{ from: "ts", to: "typescript" }],
+    snippets: [{ trigger: "meu git hub", expansion: "github.com/exemplo" }],
+  });
+  assert.equal(result.text, "abre o typescript e cola github.com/exemplo");
+  assert.equal(result.personalization.vocabularyApplied, 0);
+});

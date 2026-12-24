@@ -487,3 +487,95 @@ test("descarta revisão que ecoou o prompt", () => {
     null,
   );
 });
+
+async function reviseWith(original, payload, mode = "clean") {
+  const service = new RevisionService({ fetchImpl: async () => response(payload) });
+  return service.revise(original, { mode });
+}
+
+const answer = (text) => ({ response: JSON.stringify({ text }) });
+
+test("resposta cortada nunca é colada", async () => {
+  const original = "Cria uma tela de login com validação de senha.";
+  for (const [payload, mode, reason] of [
+    [{ response: '{"text":"Crie uma tela de lo' }, "prompt", "empty-response"],
+    [{ response: '```json\n{"text":"Crie uma tela de lo\n```' }, "prompt", "empty-response"],
+    [{ response: '```json\n{"text":"Crie uma tela de lo' }, "prompt", "empty-response"],
+    [{ ...answer("Cria uma tela de login com validação de"), done_reason: "length" }, "clean", "response-truncated"],
+  ]) {
+    const result = await reviseWith(original, payload, mode);
+    assert.equal(result.text, original);
+    assert.equal(result.fallback, true);
+    assert.equal(result.reason, reason);
+  }
+});
+
+test("número colado em letra também é protegido", () => {
+  for (const [original, candidate] of [
+    ["Reunião às 15h30 com a equipe.", "Reunião às 16h30 com a equipe."],
+    ["Compra 10kg de arroz.", "Compra 20kg de arroz."],
+  ]) {
+    assert.equal(validateCandidate(original, candidate, "clean"), "protected-token-changed");
+    assert.equal(validateCandidate(original, original, "clean"), null);
+  }
+});
+
+test("palavra terminada em acento não rejeita a revisão", () => {
+  for (const original of [
+    "fala com o José sobre a proposta", "quero o café", "o bebê dormiu", "traz o chá",
+  ]) {
+    const candidate = `${original[0].toUpperCase()}${original.slice(1)}.`;
+    assert.equal(validateCandidate(original, candidate, "clean"), null, original);
+  }
+});
+
+test("revisão que afirma o que foi negado é descartada em todos os modos", () => {
+  for (const mode of ["light", "clean", "smart", "prompt"]) {
+    for (const [original, candidate] of [
+      ["Não quero assinar o contrato.", "Quero assinar o contrato."],
+      ["Não apague os dados do banco.", "Apague os dados do banco."],
+      ["Não me manda o contrato hoje.", "Me manda o contrato hoje."],
+      ["Ele nunca pagou a conta.", "Ele pagou a conta."],
+      ["Isso não é urgente.", "Isso é urgente."],
+      ["O contrato não está pronto.", "O contrato está pronto."],
+    ]) {
+      assert.ok(validateCandidate(original, candidate, mode), `${mode}: ${candidate}`);
+    }
+  }
+  assert.equal(
+    validateCandidate("Vamos sem o Pedro.", "Vamos com o Pedro.", "light"),
+    "negation-changed",
+  );
+});
+
+test("revisão boa que perde um não continua aceita", () => {
+  for (const [original, candidate] of [
+    ["Não, espera, manda o contrato hoje.", "Manda o contrato hoje."],
+    ["Ficou bom, não ficou?", "Ficou bom?"],
+    ["Não esquece de mandar o contrato.", "Lembre-se de mandar o contrato."],
+    ["Não, não, não faz isso.", "Não faz isso."],
+    ["Não, eu quero o contrato.", "Eu quero o contrato."],
+    ["Eu não não quero o contrato.", "Eu não quero o contrato."],
+    ["Não sei, acho que o prazo é sexta.", "Acho que o prazo é sexta."],
+    ["Não apaga os dados do banco.", "Não apague os dados do banco."],
+    ["Não só o prazo mudou, mas também o preço.", "Mudou o prazo e também o preço."],
+    ["Quero a proposta, não o contrato.", "Quero a proposta em vez do contrato."],
+    ["Isso não é bom para o cliente.", "Isso é ruim para o cliente."],
+    ["O prazo não é sexta, é segunda.", "O prazo é segunda, em vez de sexta."],
+    ["Não tem problema, pode mandar o contrato.", "Sem problema, pode mandar o contrato."],
+    ["Não quero o contrato, quero a proposta.", "Quero a proposta, não o contrato."],
+    ["Você não quer mandar o contrato hoje?", "Você não gostaria de mandar o contrato hoje?"],
+  ]) {
+    for (const mode of ["clean", "smart"]) {
+      assert.equal(validateCandidate(original, candidate, mode), null, candidate);
+    }
+  }
+});
+
+test("número por extenso que ninguém disse é descartado", () => {
+  for (const mode of ["light", "clean", "smart"]) {
+    assert.equal(validateCandidate("São dez reais.", "São cem reais.", mode), "number-changed");
+    assert.equal(validateCandidate("São dez reais", "São dez reais.", mode), null);
+  }
+  assert.equal(validateCandidate("São dez reais.", "São 10 reais.", "clean"), null);
+});

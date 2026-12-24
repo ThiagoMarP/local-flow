@@ -76,3 +76,18 @@ test("um ou outro termo em inglês num ditado longo não dispara", () => {
   assert.equal(result.englishHits, 3);
   assert.equal(result.drifted, false);
 });
+
+test("jargão de produto em inglês não conta como inglês", () => {
+  for (const text of [
+    "Arruma o sign in, o log in e o opt in da tela.",
+    "Testa o drag and drop, o copy and paste e o point of sale.",
+    "Abre um pull request com o step by step do plug and play.",
+  ]) {
+    assert.equal(looksLikeLanguageDrift(text).drifted, false, text);
+  }
+  // The same words outside the expressions still give English away.
+  assert.equal(
+    looksLikeLanguageDrift("I will sign in and then drop the file on the table.").drifted,
+    true,
+  );
+});

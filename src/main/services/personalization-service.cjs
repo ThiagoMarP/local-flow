@@ -115,7 +115,19 @@ function applyRules(text, rules, sourceKey, targetKey) {
   for (const [index, rule] of sorted.entries()) {
     const marker = `\uE000LF${index}\uE001`;
     let matches = 0;
-    output = output.replace(rulePattern(rule[sourceKey]), () => {
+    const target = rule[targetKey].toLowerCase();
+    const sourceInTarget = target.indexOf(rule[sourceKey].toLowerCase());
+    output = output.replace(rulePattern(rule[sourceKey]), (match, offset, whole) => {
+      // "next" -> "Next.js" must not turn a correct "Next.js" into "Next.js.js".
+      const start = offset - sourceInTarget;
+      if (
+        sourceInTarget >= 0 &&
+        start >= 0 &&
+        target.length > match.length &&
+        whole.slice(start, start + target.length).toLowerCase() === target
+      ) {
+        return match;
+      }
       matches += 1;
       return marker;
     });
@@ -125,7 +137,8 @@ function applyRules(text, rules, sourceKey, targetKey) {
     }
   }
   for (const { marker, value } of markers) {
-    output = output.replaceAll(marker, value);
+    // A function, so "$$" and "$&" in the value are pasted as written.
+    output = output.replaceAll(marker, () => value);
   }
   return { text: output, applied };
 }
@@ -153,7 +166,8 @@ class PersonalizationService {
     );
     result.text = result.text
       .replace(/[ \t]{2,}/g, " ")
-      .replace(/[ \t]+([,.;!?])/g, "$1")
+      // Only punctuation that ends a word: ".env", ".NET" and "!==" keep theirs.
+      .replace(/[ \t]+([,.;!?]+)(?=[\s"'”’)\]]|$)/g, "$1")
       // A rule that removes the first or last word must not leave a space.
       .replace(/^[ \t]+|[ \t]+$/g, "");
     return result;

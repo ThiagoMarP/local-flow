@@ -57,7 +57,7 @@ test("atalho de colar a última sobrevive às trocas de atalho", (t) => {
   registry.registerDictation();
   registry.update("CommandOrControl+Alt+D");
   assert.ok(handlers.has("CommandOrControl+Alt+V"));
-  registry.replaceMeeting("CommandOrControl+Alt+M");
+  registry.updateMeeting("CommandOrControl+Alt+M");
   assert.ok(handlers.has("CommandOrControl+Alt+V"));
 });
 
@@ -105,4 +105,17 @@ test("combinação ocupada recusa a troca e mantém a anterior", (t) => {
   assert.equal(registry.updateRepaste("CommandOrControl+Alt+B"), false);
   assert.ok(handlers.has("CommandOrControl+Alt+V"));
   assert.equal(registry.status().repaste.registered, true);
+});
+
+test("atalho de reunião ocupado recusa a troca e mantém o anterior", (t) => {
+  t.mock.method(console, "log", () => {});
+  const { registry, handlers } = setup({ taken: ["CommandOrControl+Alt+M"] });
+  registry.registerDictation();
+  assert.equal(registry.updateMeeting("CommandOrControl+Alt+M"), false);
+  assert.ok(handlers.has("CommandOrControl+Alt+R"));
+  assert.equal(registry.updateMeeting("CommandOrControl+Alt+G"), true);
+  assert.equal(handlers.has("CommandOrControl+Alt+R"), false);
+  // Re-registering dictation (unregisterAll) keeps the new choice.
+  registry.update("CommandOrControl+Alt+D");
+  assert.ok(handlers.has("CommandOrControl+Alt+G"));
 });

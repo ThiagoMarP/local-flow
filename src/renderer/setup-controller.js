@@ -1,21 +1,40 @@
+import { ipcErrorMessage } from "./ipc-error.js";
+
 const GIGABYTE = 1024 * 1024 * 1024;
 const MEGABYTE = 1024 * 1024;
 
 function formatBytes(bytes) {
   if (!bytes || bytes < 0) return "0 MB";
-  if (bytes >= GIGABYTE) return `${(bytes / GIGABYTE).toFixed(2)} GB`;
+  if (bytes >= GIGABYTE) return `${(bytes / GIGABYTE).toFixed(2).replace(".", ",")} GB`;
   return `${Math.round(bytes / MEGABYTE)} MB`;
 }
 
-function percent(ratio) {
-  return `${Math.round(Math.max(0, Math.min(1, ratio || 0)) * 100)}%`;
+function percentOf(ratio) {
+  return Math.round(Math.max(0, Math.min(1, ratio || 0)) * 100);
+}
+
+// Whisper and Parakeet run on separate engines shipped with the app. Without
+// its engine a model cannot run, however many times it is downloaded.
+export function engineMessage({ whisperReady, parakeetReady }) {
+  if (whisperReady && parakeetReady) return "Tudo pronto para transcrever";
+  if (whisperReady) {
+    return "Falta a parte do aplicativo que roda o Parakeet. Os outros modelos funcionam. Para usar o Parakeet, reinstale o Local Flow.";
+  }
+  if (parakeetReady) {
+    return "Falta a parte do aplicativo que roda os modelos Whisper. O Parakeet funciona. Para usar os outros, reinstale o Local Flow.";
+  }
+  return "Falta a parte do aplicativo que transforma a voz em texto. Reinstale o Local Flow.";
 }
 
 // Which buttons a model row shows. An installed model that is not the one in
 // use offers "Usar este"; re-downloading an installed model is a rare repair,
 // so it stays a quiet secondary action. Nothing changes while the dashboard is
-// busy recording or transcribing, and one download runs at a time.
-export function modelRowActions(model, { activeProfile, downloading, disabled }) {
+// busy recording or transcribing, one download runs at a time, and a model
+// whose engine is missing can be neither used nor downloaded.
+export function modelRowActions(
+  model,
+  { activeProfile, downloading, disabled, engineReady = true },
+) {
   const isDownloading = Boolean(model.downloading) || downloading === model.profile;
   const otherDownloading = downloading !== null && downloading !== model.profile;
   const active = Boolean(model.available) && model.profile === activeProfile;
@@ -26,16 +45,16 @@ export function modelRowActions(model, { activeProfile, downloading, disabled })
     return {
       active,
       use: null,
-      main: { role: "download", label: "Baixar", disabled: disabled || otherDownloading },
+      main: { role: "download", label: "Baixar", disabled: disabled || otherDownloading || !engineReady },
     };
   }
   return {
     active,
-    use: active ? null : { label: "Usar este", disabled },
+    use: active ? null : { label: "Usar este", disabled: disabled || !engineReady },
     main: {
       role: "redownload",
       label: "Baixar novamente",
-      disabled: disabled || otherDownloading,
+      disabled: disabled || otherDownloading || !engineReady,
     },
   };
 }
@@ -51,6 +70,8 @@ export function createSetupController({
   onModelsChanged,
   onSetupRequired,
   onUseModel,
+  // Short sentences for a live region: download started, finished, cancelled.
+  onAnnounce,
 }) {
   const items = new Map();
   const downloadErrors = new Map();
@@ -58,8 +79,15 @@ export function createSetupController({
   let autoDecided = false;
   let downloading = null;
   let activeProfile = null;
+  let engines = { whisperReady: true, parakeetReady: true };
   const lastModels = new Map();
   const engineLabel = whisperEngineStatus.querySelector("span:last-child");
+
+  function element(tag, className) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    return node;
+  }
 
   function ensureItem(model) {
     const existing = items.get(model.profile);
@@ -67,18 +95,24 @@ export function createSetupController({
     const li = document.createElement("li");
     li.className = "model-item";
     li.dataset.profile = model.profile;
-    li.innerHTML = `
-      <div class="model-info">
-        <strong></strong>
-        <small class="model-meta"></small>
-      </div>
-      <div class="model-action">
-        <div class="model-progress"><span></span></div>
-        <button class="button secondary model-button" type="button"></button>
-        <button class="button primary model-use" type="button" hidden></button>
-      </div>`;
-    li.querySelector("strong").textContent = model.name;
-    const button = li.querySelector(".model-button");
+    const info = element("div", "model-info");
+    const name = element("strong");
+    name.textContent = model.name;
+    const meta = element("small", "model-meta");
+    const note = element("p", "field-note");
+    note.hidden = true;
+    info.append(name, meta, note);
+
+    const action = element("div", "model-action");
+    const progress = element("div", "model-progress");
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", `Download de ${model.name}`);
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    const bar = element("span");
+    progress.append(bar);
+    const button = element("button", "button secondary model-button");
+    button.type = "button";
     button.addEventListener("click", () => {
       if (button.dataset.role === "cancel") {
         window.localFlow.cancelModelDownload(model.profile);
@@ -86,47 +120,69 @@ export function createSetupController({
         download(model.profile);
       }
     });
-    const useButton = li.querySelector(".model-use");
+    const useButton = element("button", "button primary model-use");
+    useButton.type = "button";
+    useButton.textContent = "Usar este";
     useButton.addEventListener("click", () => onUseModel?.(model.profile));
-    modelList.appendChild(li);
-    const entry = {
-      li,
-      meta: li.querySelector(".model-meta"),
-      button,
-      useButton,
-      progress: li.querySelector(".model-progress"),
-      bar: li.querySelector(".model-progress span"),
-    };
+    action.append(progress, button, useButton);
+    li.append(info, action);
+    modelList.append(li);
+    const entry = { li, meta, note, button, useButton, progress, bar };
     items.set(model.profile, entry);
+    showProgress(entry, 0);
     return entry;
+  }
+
+  function showProgress(entry, percent) {
+    entry.bar.style.width = `${percent}%`;
+    if (entry.progress.getAttribute("aria-valuenow") === String(percent)) return;
+    entry.progress.setAttribute("aria-valuenow", String(percent));
+    entry.progress.setAttribute("aria-valuetext", `${percent}%`);
+  }
+
+  function showNote(entry, tone, text) {
+    entry.note.hidden = !text;
+    if (entry.note.textContent === text) return;
+    entry.note.dataset.tone = tone;
+    if (tone === "error") entry.note.setAttribute("role", "alert");
+    else entry.note.removeAttribute("role");
+    entry.note.textContent = text;
   }
 
   function renderModel(model) {
     lastModels.set(model.profile, model);
     const entry = ensureItem(model);
-    const actions = modelRowActions(model, { activeProfile, downloading, disabled });
+    const engineReady =
+      model.profile === "parakeet" ? engines.parakeetReady : engines.whisperReady;
+    const actions = modelRowActions(model, {
+      activeProfile,
+      downloading,
+      disabled,
+      engineReady,
+    });
+    const isDownloading = actions.main.role === "cancel";
     entry.li.dataset.available = String(model.available);
     entry.li.dataset.active = String(actions.active);
-    if (actions.main.role === "cancel") {
-      entry.progress.classList.add("active");
-    } else {
-      entry.progress.classList.remove("active");
-      entry.bar.style.width = "0%";
+    entry.progress.classList.toggle("active", isDownloading);
+    entry.progress.hidden = !isDownloading;
+    if (!isDownloading) {
+      showProgress(entry, 0);
       entry.meta.textContent = model.available
         ? `${formatBytes(model.bytes || model.approxBytes)} · instalado`
-        : downloadErrors.has(model.profile)
-          ? `Falha: ${downloadErrors.get(model.profile)}`
-          : `≈ ${formatBytes(model.approxBytes)} · não baixado`;
+        : `≈ ${formatBytes(model.approxBytes)}${engineReady ? " · não baixado" : ""}`;
     }
+    const error = downloadErrors.get(model.profile);
+    if (error) showNote(entry, "error", error);
+    else if (!engineReady) showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    else showNote(entry, "info", "");
     entry.button.textContent = actions.main.label;
     entry.button.dataset.role = actions.main.role;
     entry.button.disabled = actions.main.disabled;
-    // The row in use keeps an invisible placeholder so "Baixar novamente"
-    // lines up with the other installed rows.
-    entry.useButton.hidden = !model.available;
-    entry.useButton.style.visibility = actions.use ? "" : "hidden";
-    entry.useButton.textContent = actions.use?.label || "Usar este";
+    // "Usar este" leaves the row it was pressed on; the focus stays there.
+    const loseFocus = !actions.use && document.activeElement === entry.useButton;
+    entry.useButton.hidden = !actions.use;
     entry.useButton.disabled = actions.use ? actions.use.disabled : true;
+    if (loseFocus) entry.button.focus();
   }
 
   function renderAll() {
@@ -136,12 +192,13 @@ export function createSetupController({
   function updateProgress(progress) {
     const entry = items.get(progress.profile);
     if (!entry) return;
-    downloadErrors.delete(progress.profile);
+    const percent = percentOf(progress.ratio);
     entry.progress.classList.add("active");
-    entry.bar.style.width = percent(progress.ratio);
+    entry.progress.hidden = false;
+    showProgress(entry, percent);
     entry.meta.textContent = progress.done
       ? `${formatBytes(progress.received)} · concluído`
-      : `${formatBytes(progress.received)} de ${formatBytes(progress.total)} · ${percent(progress.ratio)}`;
+      : `${formatBytes(progress.received)} de ${formatBytes(progress.total)} · ${percent}%`;
   }
 
   async function refresh() {
@@ -149,21 +206,16 @@ export function createSetupController({
     try {
       status = await window.localFlow.getSetupStatus();
     } catch {
-      summaryStatus.textContent = "Falha ao consultar";
+      summaryStatus.textContent = "Não foi possível verificar";
       summaryStatus.classList.add("saving");
       return null;
     }
 
     const whisperReady = Boolean(status.whisperAvailable);
     const parakeetReady = Boolean(status.parakeetAvailable);
-    whisperEngineStatus.classList.toggle("error", !whisperReady && !parakeetReady);
-    engineLabel.textContent = whisperReady && parakeetReady
-      ? "Mecanismos Whisper e Parakeet prontos"
-      : whisperReady
-        ? "Mecanismo Whisper pronto"
-        : parakeetReady
-          ? "Mecanismo Parakeet pronto"
-          : "Mecanismos de transcrição ausentes — reinstale o aplicativo";
+    engines = { whisperReady, parakeetReady };
+    whisperEngineStatus.classList.toggle("error", !whisperReady || !parakeetReady);
+    engineLabel.textContent = engineMessage(engines);
     modelsDirPath.textContent = `Pasta dos modelos: ${status.modelsDir}`;
     modelsDirPath.title = status.modelsDir;
 
@@ -173,7 +225,7 @@ export function createSetupController({
       renderModel(model);
       if (model.available) available += 1;
     }
-    summaryStatus.textContent = `${available}/${models.length} modelos`;
+    summaryStatus.textContent = `${available} de ${models.length} instalados`;
     summaryStatus.classList.toggle("saving", available === 0);
 
     if (!autoDecided) {
@@ -190,21 +242,34 @@ export function createSetupController({
   async function download(profile) {
     if (downloading) return;
     downloading = profile;
-    renderAll();
+    downloadErrors.delete(profile);
+    const name = lastModels.get(profile)?.name || "modelo";
     const entry = items.get(profile);
-    if (entry) entry.bar.style.width = "0%";
+    if (entry) {
+      showProgress(entry, 0);
+      entry.meta.textContent = "Iniciando o download…";
+    }
+    renderAll();
+    onAnnounce?.(`Baixando ${name}.`);
+    let outcome = `${name} instalado.`;
     try {
-      await window.localFlow.downloadModel(profile);
-      downloadErrors.delete(profile);
+      const result = await window.localFlow.downloadModel(profile);
+      // Cancelling is what the person asked for, not a failure.
+      if (result?.cancelled) outcome = `Download de ${name} cancelado.`;
     } catch (error) {
+      // The row shows it as an alert, which already announces itself.
+      outcome = "";
       downloadErrors.set(
         profile,
-        error?.message || "não foi possível concluir o download",
+        ipcErrorMessage(error, "Não foi possível baixar. Tente de novo."),
       );
     } finally {
       downloading = null;
-      await refresh();
+      const status = await refresh();
+      // The list could not be read again: at least leave the "Cancelar" state.
+      if (!status) renderAll();
     }
+    if (outcome) onAnnounce?.(outcome);
   }
 
   function setDisabled(next) {

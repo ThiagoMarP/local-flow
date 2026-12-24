@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mkdtemp, readFile, writeFile } = require("node:fs/promises");
+const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+
+const { mkdir, mkdtemp, readFile, readdir, rm, writeFile } = fs;
 const {
   DEFAULT_SETTINGS,
   SettingsStore,
@@ -80,7 +82,7 @@ test("recupera JSON inválido e cria backup", async () => {
   const value = await store.load();
   assert.deepEqual(value, DEFAULT_SETTINGS);
   const saved = JSON.parse(await readFile(filePath, "utf8"));
-  assert.equal(saved.version, 8);
+  assert.equal(saved.version, 9);
 });
 
 test("migra configurações da versão anterior", async () => {
@@ -94,7 +96,7 @@ test("migra configurações da versão anterior", async () => {
   const store = new SettingsStore({ filePath });
   await store.load();
   const saved = JSON.parse(await readFile(filePath, "utf8"));
-  assert.equal(saved.version, 8);
+  assert.equal(saved.version, 9);
   assert.equal(saved.profile, "fast");
   assert.equal(saved.revisionMode, "literal");
   assert.equal(saved.writingProfile, "neutral");
@@ -138,4 +140,120 @@ test("revisão local vem ligada e só aceita booleano", () => {
   assert.equal(normalizeSettings({ revisionEnabled: "não" }).revisionEnabled, true);
   const off = normalizeSettings({ revisionEnabled: false, revisionMode: "prompt" });
   assert.equal(off.revisionMode, "prompt");
+});
+
+async function settingsFile(content) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lf-settings-"));
+  const filePath = path.join(directory, "settings.json");
+  if (content !== undefined) {
+    await writeFile(filePath, typeof content === "string" ? content : JSON.stringify(content));
+  }
+  return { directory, filePath };
+}
+
+test("arquivo danificado gera aviso e a cópia guarda o conteúdo", async () => {
+  const { directory, filePath } = await settingsFile("{invalid");
+  const store = new SettingsStore({ filePath });
+  await store.load();
+  const copy = (await readdir(directory)).find((name) => name.includes(".invalid-"));
+  assert.equal(await readFile(path.join(directory, copy), "utf8"), "{invalid");
+  assert.match(store.notice, /voltaram ao padrão/);
+  assert.ok(store.notice.includes(copy));
+});
+
+test("abertura normal não gera aviso", async () => {
+  const { filePath } = await settingsFile();
+  const store = new SettingsStore({ filePath });
+  await store.load();
+  assert.equal(store.notice, null);
+  await store.load();
+  assert.equal(store.notice, null);
+});
+
+// O antivírus segura o arquivo por um instante logo depois de gravado.
+test("bloqueio passageiro na leitura não perde as configurações", async (t) => {
+  const { directory, filePath } = await settingsFile({ version: 9, profile: "fast" });
+  const original = fs.readFile;
+  let failures = 2;
+  t.mock.method(fs, "readFile", (...args) => {
+    if (failures > 0) {
+      failures -= 1;
+      return Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }));
+    }
+    return original(...args);
+  });
+  const store = new SettingsStore({ filePath });
+  assert.equal((await store.load()).profile, "fast");
+  assert.equal(store.notice, null);
+  assert.deepEqual(await readdir(directory), ["settings.json"]);
+});
+
+test("arquivo ilegível abre no padrão, avisa e nunca é sobrescrito", async () => {
+  const { directory, filePath } = await settingsFile();
+  await mkdir(filePath); // A directory in its place cannot be read as a file.
+  const store = new SettingsStore({ filePath });
+  assert.deepEqual(await store.load(), DEFAULT_SETTINGS);
+  assert.equal(store.unreadable, true);
+  assert.match(store.notice, /Nada foi apagado/);
+  await assert.rejects(store.update({ profile: "fast" }), /nada foi salvo/);
+  assert.equal(store.get().profile, "standard");
+  assert.deepEqual(await readdir(directory), ["settings.json"]);
+
+  await rm(filePath, { recursive: true });
+  await writeFile(filePath, JSON.stringify({ version: 9, profile: "fast" }));
+  const reopened = new SettingsStore({ filePath });
+  assert.equal((await reopened.load()).profile, "fast");
+});
+
+test("migração que não consegue gravar mantém os valores do usuário", async (t) => {
+  const { directory, filePath } = await settingsFile({ version: 8, profile: "fast" });
+  t.mock.method(fs, "rename", async () => {
+    throw Object.assign(new Error("cheio"), { code: "ENOSPC" });
+  });
+  const store = new SettingsStore({ filePath });
+  assert.equal((await store.load()).profile, "fast");
+  assert.equal(JSON.parse(await readFile(filePath, "utf8")).profile, "fast");
+  assert.deepEqual(await readdir(directory), ["settings.json"]);
+});
+
+test("salvamentos simultâneos somam as mudanças", async () => {
+  const { directory, filePath } = await settingsFile();
+  const store = new SettingsStore({ filePath });
+  await store.load();
+  await Promise.all([
+    store.update({ profile: "fast" }),
+    store.update({ revisionEnabled: false }),
+    store.update({ soundCues: false }),
+  ]);
+  const saved = JSON.parse(await readFile(filePath, "utf8"));
+  assert.equal(saved.profile, "fast");
+  assert.equal(saved.revisionEnabled, false);
+  assert.equal(saved.soundCues, false);
+  assert.deepEqual(await readdir(directory), ["settings.json"]);
+});
+
+test("um salvamento que falha não muda a memória nem trava o próximo", async (t) => {
+  const { filePath } = await settingsFile();
+  const store = new SettingsStore({ filePath });
+  await store.load();
+  const mock = t.mock.method(fs, "rename", async () => {
+    throw Object.assign(new Error("cheio"), { code: "ENOSPC" });
+  });
+  await assert.rejects(store.update({ profile: "fast" }), { code: "ENOSPC" });
+  assert.equal(store.get().profile, "standard");
+  mock.mock.restore();
+  assert.equal((await store.update({ autoPaste: false })).autoPaste, false);
+});
+
+test("quem já iniciava com o Windows continua iniciando oculto", async () => {
+  const cases = [
+    [{ version: 8, launchAtLogin: true, startMinimized: false }, true],
+    [{ version: 8, launchAtLogin: false, startMinimized: false }, false],
+    [{ version: 9, launchAtLogin: true, startMinimized: false }, false],
+  ];
+  for (const [stored, expected] of cases) {
+    const { filePath } = await settingsFile(stored);
+    const store = new SettingsStore({ filePath });
+    assert.equal((await store.load()).startMinimized, expected);
+  }
 });

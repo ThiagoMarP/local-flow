@@ -45,7 +45,7 @@ test("mantém a mesma palavra quando repetida após pausa longa", () => {
     { from: 120000, to: 121000, text: "sim" },
   ]);
   assert.equal(segments.length, 2);
-  assert.equal(buildLabeledTranscript([{ speaker: "mic", segments }]).text, "[Você] sim sim");
+  assert.equal(buildLabeledTranscript([{ speaker: "mic", segments }]).text, "[Você] sim\n[Você] sim");
 });
 
 test("intercala falas dos dois canais por tempo e rotula", () => {
@@ -254,4 +254,52 @@ test("uma janela inteira com falha não descarta a janela seguinte", async () =>
   assert.equal(result.failures.length, 2);
   assert.equal(result.segments[0].from, 12000);
   assert.equal(result.transcript, "[Você] recuperado\n[Chamada] recuperado");
+});
+
+test("monólogo longo vira várias falas com horário", () => {
+  const segments = Array.from({ length: 180 }, (_, index) => (
+    { from: index * 2000, to: index * 2000 + 2000, text: `frase ${index}` }));
+  const { turns } = buildLabeledTranscript([{ speaker: "system", segments }]);
+  assert.deepStrictEqual(turns.map((turn) => turn.from), [0, 60000, 120000, 180000, 240000, 300000]);
+});
+
+test("bloco danificado vira falha localizada e o resto é transcrito", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lf-meeting-damaged-"));
+  try {
+    for (let index = 0; index < 3; index++) {
+      const chunk = path.join(dir, "chunks", String(index).padStart(6, "0"));
+      await fs.mkdir(chunk, { recursive: true });
+      // Block 1 as a power cut leaves it: right size, filled with zeros.
+      await fs.writeFile(path.join(chunk, "mic.wav"), index === 1 ? Buffer.alloc(320044) : wav(10));
+      await fs.writeFile(path.join(chunk, "system.wav"), wav(0));
+    }
+    let sent;
+    const progress = [];
+    const service = new MeetingService({ transcribeWav: async ({ wavBuffer }) => {
+      sent = wavBuffer;
+      return { text: "oi", segments: [{ from: 20000, to: 21000, text: "depois do corte" }] };
+    } });
+    const result = await service.runFromChunkFiles({
+      dir, chunkCount: 3, onProgress: (event) => progress.push(event) });
+    assert.equal(result.turns[0].from, 20000);
+    assert.equal(sent.length, 44 + 30 * 32000);
+    assert.equal(result.failures.length, 1);
+    assert.deepStrictEqual([result.failures[0].fromMs, result.failures[0].toMs], [10000, 20000]);
+    assert.deepStrictEqual(progress, [{ part: 1, parts: 1 }]);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("só o canal da chamada pode falar outro idioma", async () => {
+  const guards = [];
+  const service = new MeetingService({ transcribeWav: async ({ languageGuard }) => {
+    guards.push(languageGuard);
+    return { text: "ok", segments: [] };
+  } });
+  await service.run({ micWav: wav(1), systemWav: wav(1) });
+  assert.deepStrictEqual(guards, [undefined, "foreign-script"]);
 });

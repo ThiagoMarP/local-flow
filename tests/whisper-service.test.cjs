@@ -3,6 +3,7 @@ const test = require("node:test");
 const {
   extractTranscription,
   getModelPath,
+  parseEngineJson,
   runProcess,
   stripNonSpeech,
   transcribeWav,
@@ -84,4 +85,30 @@ test("cancelar Whisper encerra o subprocesso em andamento", async () => {
   );
   setTimeout(() => controller.abort(), 50);
   await assert.rejects(running, { name: "AbortError", code: "ABORT_ERR" });
+});
+
+const SPOKEN = "segredo ditado";
+
+test("falha do Whisper informa o código de saída, nunca o que ele escreveu", async () => {
+  await assert.rejects(
+    runProcess(process.execPath, [
+      "-e",
+      `console.log("${SPOKEN}"); console.error("${SPOKEN}"); process.exitCode = 3`,
+    ]),
+    (error) => {
+      assert.equal(error.code, "ENGINE_EXIT");
+      assert.equal(error.exitCode, 3);
+      assert.equal(error.message, "O Whisper terminou com código 3.");
+      return true;
+    },
+  );
+});
+
+test("resposta inválida do motor não leva o texto para a mensagem de erro", () => {
+  assert.deepEqual(parseEngineJson("Whisper", '{"text":"oi"}'), { text: "oi" });
+  assert.throws(() => parseEngineJson("Whisper", `${SPOKEN} {`), (error) => {
+    assert.equal(error.code, "ENGINE_OUTPUT");
+    assert.ok(!error.message.includes("segredo"));
+    return true;
+  });
 });

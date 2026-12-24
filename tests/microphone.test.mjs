@@ -132,3 +132,78 @@ test("o contexto de áudio é reaproveitado entre ditados", async () => {
   assert.equal(fakes.contexts.length, 1);
   assert.equal(fakes.contexts[0].state, "running");
 });
+
+test("microfone que some durante a gravação avisa uma vez", async () => {
+  const fakes = installFakes();
+  let lost = 0;
+  const microphone = createMicrophone({ onFrame: () => {}, onLost: () => { lost += 1; } });
+  await microphone.start(attempts, () => true);
+  fakes.streams[0].track.onended();
+  assert.equal(lost, 1);
+  microphone.stop();
+
+  // O aviso atrasado de um microfone antigo não derruba o ditado seguinte.
+  await microphone.start(attempts, () => true);
+  fakes.streams[0].track.onended();
+  assert.equal(lost, 1);
+  microphone.stop();
+});
+
+test("microfone que some antes do gesto só desfaz o preparo", async () => {
+  const fakes = installFakes();
+  let lost = 0;
+  const microphone = createMicrophone({ onFrame: () => {}, onLost: () => { lost += 1; } });
+  microphone.prepare(attempts);
+  await tick();
+  fakes.streams[0].track.onended();
+  assert.equal(lost, 0);
+  await microphone.start(attempts, () => true);
+  assert.equal(fakes.streams.length, 2);
+  assert.equal(fakes.streams[1].track.stopped, false);
+  microphone.stop();
+});
+
+test("drain segue captando e só termina depois do quadro parcial", async () => {
+  const fakes = installFakes();
+  const order = [];
+  const microphone = createMicrophone({ onFrame: () => order.push("quadro") });
+  await microphone.start(attempts, () => true);
+  const { port } = AudioContext.lastNode;
+  const requests = [];
+  port.postMessage = (message) => requests.push(message);
+
+  const drained = microphone.drain(20).then(() => order.push("fim"));
+  const again = microphone.drain(20);
+  fakes.emit(1); // ainda dentro da cauda
+  assert.deepEqual(requests, []);
+  await tick(35);
+  assert.deepEqual(requests, ["flush"]);
+  assert.deepEqual(order, ["quadro"]);
+  fakes.emit(1); // o quadro parcial
+  port.onmessage({ data: { flushed: true } });
+  await drained;
+  await again;
+  assert.deepEqual(order, ["quadro", "quadro", "fim"]);
+  assert.equal(fakes.streams[0].track.stopped, false);
+  microphone.stop();
+});
+
+test("drain nunca prende: sem gravação, sem resposta ou cancelado no meio", async () => {
+  installFakes();
+  const microphone = createMicrophone({ onFrame: () => {} });
+  const timed = async (promise) => {
+    const startedAt = performance.now();
+    await promise;
+    return performance.now() - startedAt;
+  };
+  assert.ok(await timed(microphone.drain(1000)) < 50);
+
+  await microphone.start(attempts, () => true);
+  // O worklet de mentira nunca responde.
+  assert.ok(await timed(microphone.drain(10)) < 400);
+
+  const drained = microphone.drain(10);
+  await tick(30);
+  microphone.stop();
+  assert.ok(await timed(drained) < 50);
+});

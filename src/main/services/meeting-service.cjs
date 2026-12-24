@@ -7,11 +7,21 @@
 const DEFAULT_LABELS = Object.freeze({ mic: "Você", system: "Chamada" });
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
-const { chunkName, validChunk } = require("./meeting-capture-store.cjs");
+const { MAX_CHUNK_BYTES, chunkName, validChunk } = require("./meeting-capture-store.cjs");
+const { withFileRetry } = require("./meeting-files.cjs");
 
 // Twelve 10-second capture blocks per inference keeps each Whisper input near
 // two minutes while keeping capture memory and restart loss much smaller.
 const INFERENCE_WINDOW_CHUNKS = 12;
+// Nominal length of a capture block, used to keep the timeline when a damaged
+// block no longer says how long it was.
+const CHUNK_SECONDS = 10;
+const PCM_BYTES_PER_SECOND = 32000;
+
+// A long monologue (or a "só sistema" recording) would otherwise be one single
+// turn stamped 0:00. Start a new one after a pause or about every minute.
+const TURN_PAUSE_MS = 5000;
+const MAX_TURN_MS = 60000;
 
 function wavFromParts(parts) {
   const bytes = parts.reduce((sum, part) => sum + part.length, 0);
@@ -36,25 +46,52 @@ function wavFromParts(parts) {
   return wav;
 }
 
+// One channel of one block. An unreadable file (after a power cut it can be
+// missing, truncated or filled with zeros) must not cost the rest of the
+// meeting: it is reported and read as silence.
+async function readChannel(file, readFileImpl) {
+  let wav;
+  try {
+    wav = await withFileRetry(() => readFileImpl(file));
+  } catch {
+    return { pcm: Buffer.alloc(0), seconds: 0, damaged: true };
+  }
+  try {
+    return { seconds: validChunk(wav), pcm: wav.subarray(44), damaged: false };
+  } catch {
+    // Header only: that channel had no audio in this block, nothing was lost.
+    return { pcm: Buffer.alloc(0), seconds: 0, damaged: wav.length !== 44 };
+  }
+}
+
 async function readWindow({ dir, start, end, readFileImpl = readFile }) {
   const data = [];
+  const damaged = [];
   let micHasAudio = false;
   let systemHasAudio = false;
   let durationSeconds = 0;
   for (let index = start; index < end; index++) {
     const chunkDir = path.join(dir, "chunks", chunkName(index));
     const [mic, system] = await Promise.all([
-      readFileImpl(path.join(chunkDir, "mic.wav")),
-      readFileImpl(path.join(chunkDir, "system.wav")),
+      readChannel(path.join(chunkDir, "mic.wav"), readFileImpl),
+      readChannel(path.join(chunkDir, "system.wav"), readFileImpl),
     ]);
-    const micSeconds = validChunk(mic);
-    const systemSeconds = validChunk(system);
-    const spanBytes = Math.max(mic.length - 44, system.length - 44);
-    if (spanBytes > 2 * 1024 * 1024) throw new Error("Bloco de reunião grande demais.");
-    durationSeconds += Math.max(micSeconds, systemSeconds);
-    micHasAudio ||= micSeconds > 0;
-    systemHasAudio ||= systemSeconds > 0;
-    data.push({ mic: mic.subarray(44), system: system.subarray(44), spanBytes });
+    let spanBytes = Math.max(mic.pcm.length, system.pcm.length);
+    let spanSeconds = Math.max(mic.seconds, system.seconds);
+    if (!spanBytes && (mic.damaged || system.damaged)) {
+      spanBytes = CHUNK_SECONDS * PCM_BYTES_PER_SECOND;
+      spanSeconds = CHUNK_SECONDS;
+    }
+    if (spanBytes > MAX_CHUNK_BYTES) throw new Error("Bloco de reunião grande demais.");
+    for (const [speaker, channel] of [["mic", mic], ["system", system]]) {
+      if (channel.damaged) {
+        damaged.push({ speaker, chunk: index, fromSeconds: durationSeconds, seconds: spanSeconds });
+      }
+    }
+    durationSeconds += spanSeconds;
+    micHasAudio ||= mic.seconds > 0;
+    systemHasAudio ||= system.seconds > 0;
+    data.push({ mic: mic.pcm, system: system.pcm, spanBytes });
   }
   const channel = (name, hasAudio) => wavFromParts(hasAudio
     ? data.flatMap((item) => [item[name], Buffer.alloc(item.spanBytes - item[name].length)])
@@ -63,6 +100,7 @@ async function readWindow({ dir, start, end, readFileImpl = readFile }) {
     micWav: channel("mic", micHasAudio),
     systemWav: channel("system", systemHasAudio),
     durationSeconds,
+    damaged,
   };
 }
 
@@ -113,15 +151,21 @@ function collapseConsecutive(segments) {
 }
 
 // Build the final transcript. Consecutive segments from the same speaker are
-// merged into a single turn so the output reads like a conversation.
+// merged into a single turn so the output reads like a conversation, up to
+// TURN_PAUSE_MS of silence or MAX_TURN_MS of speech.
 function buildLabeledTranscript(streams, labels = DEFAULT_LABELS) {
   const ordered = interleaveSegments(streams);
   const turns = [];
   for (const segment of ordered) {
     const previous = turns[turns.length - 1];
-    if (previous && previous.speaker === segment.speaker) {
-      // Pula repetições consecutivas idênticas — assinatura do loop do whisper
-      // em áudio não-conversacional, que ecoa a mesma frase várias vezes.
+    if (
+      previous &&
+      previous.speaker === segment.speaker &&
+      segment.from - previous.to <= TURN_PAUSE_MS &&
+      segment.from - previous.from < MAX_TURN_MS
+    ) {
+      // Skip identical consecutive repeats: the signature of Whisper's loop on
+      // non-conversational audio, which echoes the same phrase many times.
       if (previous.lastText !== segment.text || segment.from - previous.to > 1500) {
         previous.text += ` ${segment.text}`;
         previous.lastText = segment.text;
@@ -165,7 +209,7 @@ class MeetingService {
     this.readFileImpl = readFileImpl;
   }
 
-  transcribeStream(wavBuffer, { profile, threads, vocabulary, timeoutMs }) {
+  transcribeStream(wavBuffer, { profile, threads, vocabulary, timeoutMs, languageGuard }) {
     // Canal não capturado (modo "só mic"/"só sistema") vem como WAV vazio (só o
     // cabeçalho de 44 bytes). Pula o whisper e devolve sem segmentos.
     if (!wavBuffer || wavBuffer.length <= 44) {
@@ -187,6 +231,7 @@ class MeetingService {
       // (o loopback costuma pegar vídeo/música).
       noContext: true,
       timeoutMs,
+      ...(languageGuard ? { languageGuard } : {}),
     });
   }
 
@@ -207,7 +252,7 @@ class MeetingService {
     const options = { profile, threads: perStreamThreads, vocabulary, timeoutMs };
     const [mic, system] = await Promise.all([
       this.transcribeStream(micWav, options),
-      this.transcribeStream(systemWav, options),
+      this.transcribeStream(systemWav, { ...options, languageGuard: "foreign-script" }),
     ]);
     const labeled = buildLabeledTranscript(
       [
@@ -226,8 +271,16 @@ class MeetingService {
     };
   }
 
-  async runFromChunkFiles({ dir, chunkCount, profile = "standard", threads, vocabulary = [] }) {
+  async runFromChunkFiles({
+    dir,
+    chunkCount,
+    profile = "standard",
+    threads,
+    vocabulary = [],
+    onProgress = () => {},
+  }) {
     const startedAt = Date.now();
+    const parts = Math.ceil(chunkCount / INFERENCE_WINDOW_CHUNKS);
     const streams = { mic: [], system: [] };
     const failures = [];
     const perStreamThreads = threads
@@ -236,12 +289,23 @@ class MeetingService {
     let offsetMs = 0;
     for (let start = 0; start < chunkCount; start += INFERENCE_WINDOW_CHUNKS) {
       const end = Math.min(start + INFERENCE_WINDOW_CHUNKS, chunkCount);
+      onProgress({ part: start / INFERENCE_WINDOW_CHUNKS + 1, parts });
       const window = await readWindow({
         dir,
         start,
         end,
         readFileImpl: this.readFileImpl,
       });
+      for (const { speaker, chunk, fromSeconds, seconds } of window.damaged) {
+        failures.push({
+          speaker,
+          startChunk: chunk,
+          endChunk: chunk + 1,
+          fromMs: offsetMs + Math.round(fromSeconds * 1000),
+          toMs: offsetMs + Math.round((fromSeconds + seconds) * 1000),
+          reason: "Áudio ilegível no disco.",
+        });
+      }
       // Long inference windows need more than the dictation timeout.
       const timeoutMs = Math.max(120000, window.durationSeconds * 6000);
       // One channel can fail (for example on a noisy loopback) without losing
@@ -249,7 +313,10 @@ class MeetingService {
       const options = { profile, threads: perStreamThreads, vocabulary, timeoutMs };
       const results = await Promise.allSettled([
         Promise.resolve().then(() => this.transcribeStream(window.micWav, options)),
-        Promise.resolve().then(() => this.transcribeStream(window.systemWav, options)),
+        Promise.resolve().then(() => this.transcribeStream(window.systemWav, {
+          ...options,
+          languageGuard: "foreign-script",
+        })),
       ]);
       for (const [index, speaker] of ["mic", "system"].entries()) {
         const result = results[index];

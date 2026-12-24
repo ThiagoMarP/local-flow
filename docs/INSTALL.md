@@ -18,14 +18,13 @@ O instalador inclui os mecanismos de transcrição, mas **não** os modelos de v
 No primeiro uso:
 
 1. Abra o Local Flow.
-2. No painel **Modelos de voz e mecanismo**, clique em **Baixar** no perfil
-   desejado:
+2. Na página **Modelos**, clique em **Baixar** no modelo desejado:
    - **Small · rápido** (~190 MB): menor latência.
    - **Medium · padrão** (~514 MB): equilíbrio recomendado.
    - **Large V3 Turbo · precisão** (~547 MB): maior qualidade.
    - **Parakeet v3 · veloz e preciso** (~681 MB, Parakeet TDT 0.6B v3): alternativa para ditado em português.
-3. Aguarde a barra de progresso concluir. O perfil fica disponível
-   imediatamente. Selecione-o em **Configurações → Perfil do modelo**.
+3. Aguarde a barra de progresso concluir. O primeiro modelo baixado já entra em
+   uso. Para trocar depois, clique em **Usar este** na mesma página.
 
 O Parakeet serve para o ditado e para reuniões. Nas reuniões o app pede ao
 Parakeet o horário de cada palavra, que é o que permite intercalar as falas do
@@ -33,7 +32,7 @@ seu microfone com as do áudio do sistema. Escolha o modelo das reuniões em
 **Configurações → Reuniões → Qualidade da transcrição**.
 
 Os modelos são baixados de `huggingface.co` e salvos em
-`%APPDATA%\Local Flow\models`. Você pode baixar mais de um perfil e alternar
+`%APPDATA%\local-flow\models`. Você pode baixar mais de um modelo e alternar
 entre eles a qualquer momento.
 
 ### Revisão opcional com Ollama
@@ -61,11 +60,11 @@ instalação).
    atalho *Desinstalar Local Flow* no menu Iniciar.
 
 A desinstalação remove o programa, mas **mantém** seus dados em
-`%APPDATA%\Local Flow` (configurações e modelos), para o caso de uma
-reinstalação. Para remover tudo, apague essa pasta manualmente:
+`%APPDATA%\local-flow` (configurações, histórico, reuniões e modelos), para o
+caso de uma reinstalação. Para remover tudo, apague essa pasta manualmente:
 
 ```powershell
-Remove-Item "$env:APPDATA\Local Flow" -Recurse -Force
+Remove-Item "$env:APPDATA\local-flow" -Recurse -Force
 ```
 
 ## Solução de problemas
@@ -73,9 +72,10 @@ Remove-Item "$env:APPDATA\Local Flow" -Recurse -Force
 - **"whisper-cli.exe não foi encontrado"**: a instalação está incompleta.
   Reinstale o aplicativo.
 - **O download do modelo falha**: verifique a conexão e o espaço em disco e
-  clique em **Baixar** novamente. O download é retomável do zero de forma
-  segura (um arquivo `.part` temporário é descartado em caso de falha).
+  clique em **Baixar** novamente. Se a conexão caiu no meio, o download continua
+  de onde parou (o arquivo `.part` fica guardado por até 7 dias). Cancelar apaga
+  o que já foi baixado.
 - **O atalho global não funciona**: outro aplicativo pode estar usando a mesma
-  combinação. Ajuste em **Configurações → Atalho**.
+  combinação. Ajuste em **Configurações → Atalhos**.
 - **A inserção automática não cola**: confirme que **Colar automaticamente**
   está ativo e que o campo de destino aceita `Ctrl+V`.

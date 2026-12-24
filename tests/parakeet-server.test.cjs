@@ -237,3 +237,140 @@ test("aquecer sobe o servidor uma vez e nunca lança erro", async () => {
   assert.equal(broken.available, false);
   broken.dispose();
 });
+
+// Like fetch on a server that stopped answering: it settles only when aborted,
+// and its open socket keeps the process alive, which AbortSignal.timeout alone
+// does not. Without that, Node 22 ends the run with the test still waiting.
+const hangUntilAborted = ({ signal }) => new Promise((_, reject) => {
+  const openSocket = setInterval(() => {}, 1000);
+  signal.addEventListener("abort", () => {
+    clearInterval(openSocket);
+    reject(signal.reason);
+  });
+});
+
+test("servidor travado é reiniciado no ditado seguinte", async () => {
+  let hang = true;
+  const runtime = fakeRuntime({
+    respond: (init) => (hang
+      ? hangUntilAborted(init)
+      : { ok: true, json: async () => ({ text: "Voltou." }) }),
+  });
+  const server = createServer(runtime);
+  try {
+    await assert.rejects(server.transcribe(request({ timeoutMs: 30 })), /excedeu o limite/);
+    assert.equal(runtime.spawns[0].child.killed, true);
+    assert.equal(server.available, true);
+    hang = false;
+    assert.equal(await server.transcribe(request()), "Voltou.");
+    assert.equal(runtime.spawns.length, 2);
+  } finally {
+    server.dispose();
+  }
+});
+
+test("erro 5xx reinicia o servidor e erro 4xx não", async () => {
+  for (const [status, killed] of [[500, true], [503, true], [400, false], [413, false]]) {
+    const runtime = fakeRuntime({ respond: async () => ({ ok: false, status }) });
+    const server = createServer(runtime);
+    try {
+      await assert.rejects(server.transcribe(request()), new RegExp(`HTTP ${status}`));
+      assert.equal(runtime.spawns[0].child.killed, killed, String(status));
+    } finally {
+      server.dispose();
+    }
+  }
+});
+
+test("falha de um ditado não derruba o servidor no meio de outro", async () => {
+  let release;
+  let calls = 0;
+  const runtime = fakeRuntime({
+    respond: () => {
+      calls += 1;
+      if (calls > 1) return { ok: false, status: 500 };
+      return new Promise((resolve) => {
+        release = () => resolve({ ok: true, json: async () => ({ text: "Reunião." }) });
+      });
+    },
+  });
+  const server = createServer(runtime);
+  try {
+    await server.prewarm("m.gguf");
+    const meeting = server.transcribe(request());
+    await assert.rejects(server.transcribe(request()), /HTTP 500/);
+    assert.equal(runtime.spawns[0].child.killed, false);
+    release();
+    assert.equal(await meeting, "Reunião.");
+  } finally {
+    server.dispose();
+  }
+});
+
+test("falha ao subir vale por um tempo, não até reiniciar o app", async () => {
+  const broken = fakeRuntime({ exitOnStart: true });
+  const working = fakeRuntime();
+  let runtime = broken;
+  const server = new ParakeetServer({
+    executable: "C:\\nemo-speech.exe",
+    spawnProcess: (...args) => runtime.spawnProcess(...args),
+    fetchImpl: (...args) => runtime.fetchImpl(...args),
+    pickPort: async () => 4321,
+    startRetryMs: 80,
+  });
+  try {
+    await assert.rejects(server.transcribe(request()));
+    assert.equal(server.available, false);
+    runtime = working;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(server.available, true);
+    assert.equal(await server.transcribe(request()), "Olá.");
+  } finally {
+    server.dispose();
+  }
+});
+
+test("cancelar durante a subida libera o ditado na hora e mantém a subida", async () => {
+  const runtime = fakeRuntime({ readyAfter: 8 });
+  const server = createServer(runtime);
+  const controller = new AbortController();
+  try {
+    const startedAt = performance.now();
+    const running = server.transcribe(request({ signal: controller.signal }));
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(running, { name: "AbortError", code: "ABORT_ERR" });
+    assert.ok(performance.now() - startedAt < 400);
+    assert.equal(await server.transcribe(request()), "Olá.");
+    assert.equal(runtime.spawns.length, 1);
+  } finally {
+    server.dispose();
+  }
+});
+
+test("porta que aceita e não responde não passa do limite de subida", { timeout: 5000 }, async () => {
+  const runtime = fakeRuntime();
+  const fetchImpl = (_url, init) => hangUntilAborted(init);
+  const server = createServer({ ...runtime, fetchImpl }, { startupTimeoutMs: 150 });
+  try {
+    const startedAt = performance.now();
+    await assert.rejects(server.transcribe(request()), /não ficou pronto/);
+    assert.ok(performance.now() - startedAt < 1500);
+    assert.equal(runtime.spawns[0].child.killed, true);
+  } finally {
+    server.dispose();
+  }
+});
+
+test("resposta inválida não leva o texto ditado para a mensagem de erro", async () => {
+  const runtime = fakeRuntime({
+    respond: async () => ({ ok: true, json: async () => JSON.parse("segredo ditado") }),
+  });
+  const server = createServer(runtime);
+  try {
+    await assert.rejects(server.transcribe(request()), {
+      message: "O servidor Parakeet devolveu uma resposta inválida.",
+    });
+  } finally {
+    server.dispose();
+  }
+});

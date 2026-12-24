@@ -139,3 +139,36 @@ test("cada pressão avisa na hora, antes de o gesto ser conhecido", () => {
   scheduler.advance(400);
   assert.deepEqual(events, ["press", "hold-start", "press", "single-tap"]);
 });
+
+// Ctrl+Win+Seta troca de área de trabalho; duas seguidas não são toque duplo.
+test("terceira tecla cancela o gesto e solta o microfone na hora", () => {
+  const { controller, scheduler, events } = createController();
+  for (let index = 0; index < 2; index += 1) {
+    controller.pressDown();
+    scheduler.advance(40);
+    controller.pressCancel();
+    scheduler.advance(80);
+  }
+  assert.deepEqual(events, ["single-tap", "single-tap"]);
+  scheduler.advance(500);
+  assert.deepEqual(events, ["single-tap", "single-tap"]);
+
+  // Um toque de verdade logo depois também não completa um toque duplo.
+  controller.pressDown();
+  controller.pressCancel();
+  controller.pressDown();
+  scheduler.advance(40);
+  controller.pressUp();
+  scheduler.advance(400);
+  assert.equal(events.includes("lock-toggle"), false);
+});
+
+test("terceira tecla com a gravação já segurada encerra e transcreve", () => {
+  const { controller, scheduler, events } = createController();
+  controller.pressDown();
+  scheduler.advance(250);
+  controller.pressCancel();
+  assert.deepEqual(events, ["hold-start", "hold-stop"]);
+  controller.pressUp();
+  assert.deepEqual(events, ["hold-start", "hold-stop"]);
+});

@@ -82,6 +82,19 @@ class HotkeyController {
     }, this.doubleTapWindowMs);
   }
 
+  // A third key joined Ctrl+Win: it is another shortcut (Ctrl+Win+Arrow switches
+  // desktops), so it is neither a tap nor half of a double tap. A recording
+  // that is already being held ends as a normal release and keeps the speech.
+  pressCancel() {
+    if (!this.down) return;
+    if (this.holding) {
+      this.pressUp();
+      return;
+    }
+    this.reset();
+    this.onSingleTap();
+  }
+
   // Drops any in-flight gesture without firing callbacks. Used when the system
   // suspends or the screen locks mid-press.
   reset() {

@@ -1,5 +1,12 @@
-const { mkdir, readFile, rename, stat, writeFile } = require("node:fs/promises");
+const { readFile, stat } = require("node:fs/promises");
 const path = require("node:path");
+const {
+  preserveInvalidFile,
+  readJsonObject,
+  removeInvalidCopies,
+  removeTempFiles,
+  writeFileAtomic,
+} = require("./atomic-file.cjs");
 
 // Persists a local-only history of transcriptions so the dashboard can show
 // them again after the app is reopened. Never transmitted — consistent with
@@ -13,32 +20,66 @@ class TranscriptionHistoryStore {
     this.filePath = filePath;
     this.maxItems = maxItems;
     this.pendingWrite = Promise.resolve();
+    // Ready-made sentence for the dashboard when the file had to be set aside.
+    this.notice = null;
   }
 
-  // Returns the full list, newest first, sanitized.
+  // Returns the full list, newest first, sanitized. For display only: a file
+  // that cannot be read shows as empty. Anything that writes the list back
+  // must start from readItems() instead.
   async list() {
     try {
-      const parsed = JSON.parse(await readFile(this.filePath, "utf8"));
-      const items = Array.isArray(parsed?.items) ? parsed.items : [];
-      return items
-        .filter(
-          (item) => item && typeof item.text === "string" && item.text.trim(),
-        )
-        .map((item) => ({
-          id: String(item.id || ""),
-          text: item.text,
-          originalText: typeof item.originalText === "string" && item.originalText.trim()
-            ? item.originalText.slice(0, MAX_TEXT_LENGTH)
-            : null,
-          correctedText: typeof item.correctedText === "string" && item.correctedText.trim()
-            ? item.correctedText.slice(0, MAX_TEXT_LENGTH)
-            : null,
-          at: Number.isFinite(item.at) ? item.at : null,
-        }))
-        .slice(0, this.maxItems);
+      const stored = await readJsonObject(this.filePath);
+      return this.sanitize(stored?.value?.items);
     } catch {
       return [];
     }
+  }
+
+  // The list as the base of a write. Rejects when the file cannot be read,
+  // because writing over it would erase the history. A damaged file is kept
+  // as a copy and the history starts over.
+  async readItems() {
+    const stored = await readJsonObject(this.filePath);
+    if (!stored) return [];
+    if (Array.isArray(stored.value?.items)) return this.sanitize(stored.value.items);
+    const copyPath = await preserveInvalidFile(this.filePath);
+    this.notice =
+      "O histórico não pôde ser lido e começou do zero. " +
+      `O arquivo antigo foi preservado como ${path.basename(copyPath)}.`;
+    return [];
+  }
+
+  sanitize(items) {
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter(
+        (item) => item && typeof item.text === "string" && item.text.trim(),
+      )
+      .map((item) => ({
+        id: String(item.id || ""),
+        text: item.text,
+        originalText: typeof item.originalText === "string" && item.originalText.trim()
+          ? item.originalText.slice(0, MAX_TEXT_LENGTH)
+          : null,
+        correctedText: typeof item.correctedText === "string" && item.correctedText.trim()
+          ? item.correctedText.slice(0, MAX_TEXT_LENGTH)
+          : null,
+        at: Number.isFinite(item.at) ? item.at : null,
+      }))
+      .slice(0, this.maxItems);
+  }
+
+  // Startup check, before anything reads or writes the history. Resolves to
+  // the current items; rejects when the file cannot be read right now.
+  async open(legacyFilePath) {
+    await removeTempFiles(this.filePath);
+    await this.migrateLegacyOnce(legacyFilePath);
+    return this.enqueue(async () => {
+      const items = await this.readItems();
+      if (this.notice) await this.write(items);
+      return items;
+    });
   }
 
   // The most recent entry (used by the "last message" card), or null.
@@ -117,29 +158,37 @@ class TranscriptionHistoryStore {
     });
   }
 
+  // Does not read first, so it also works on a damaged file. Copies kept from
+  // earlier problems hold the same text and go away too.
   clear() {
-    return this.mutate(() => ({ items: [], result: true }));
+    return this.enqueue(async () => {
+      await this.write([]);
+      await removeTempFiles(this.filePath);
+      await removeInvalidCopies(this.filePath);
+      this.notice = null;
+      return true;
+    });
   }
 
   mutate(change) {
-    const task = this.pendingWrite.then(async () => {
-      const { items, result } = change(await this.list());
+    return this.enqueue(async () => {
+      const { items, result } = change(await this.readItems());
       await this.write(items);
       return result;
     });
+  }
+
+  enqueue(operation) {
+    const task = this.pendingWrite.then(operation);
     this.pendingWrite = task.catch(() => {});
     return task;
   }
 
-  async write(items) {
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    const tempPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(
-      tempPath,
+  write(items) {
+    return writeFileAtomic(
+      this.filePath,
       `${JSON.stringify({ items }, null, 2)}\n`,
-      "utf8",
     );
-    await rename(tempPath, this.filePath);
   }
 }
 

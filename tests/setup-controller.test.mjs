@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { modelRowActions } from "../src/renderer/setup-controller.js";
+import { deferred, installFakeDom, settle } from "./fake-dom.mjs";
+import { createSetupController, engineMessage, modelRowActions } from "../src/renderer/setup-controller.js";
 
 const idle = { activeProfile: "standard", downloading: null, disabled: false };
 const model = (profile, extra = {}) => ({ profile, available: true, ...extra });
@@ -42,4 +43,123 @@ test("com o painel ocupado tudo fica desativado", () => {
   const actions = modelRowActions(model("parakeet"), { ...idle, disabled: true });
   assert.equal(actions.use.disabled, true);
   assert.equal(actions.main.disabled, true);
+});
+
+test("sem o mecanismo do modelo, não dá para baixar nem usar", () => {
+  const options = { activeProfile: "parakeet", downloading: null, disabled: false, engineReady: false };
+  assert.equal(modelRowActions({ profile: "fast", available: false }, options).main.disabled, true);
+  const installed = modelRowActions({ profile: "fast", available: true }, options);
+  assert.equal(installed.use.disabled, true);
+  assert.equal(installed.main.disabled, true);
+});
+
+test("explica o mecanismo que falta e o que ainda funciona", () => {
+  assert.match(engineMessage({ whisperReady: true, parakeetReady: false }), /Parakeet.*Os outros modelos funcionam/);
+  assert.match(engineMessage({ whisperReady: false, parakeetReady: true }), /O Parakeet funciona/);
+  assert.match(engineMessage({ whisperReady: false, parakeetReady: false }), /Reinstale/);
+  for (const whisperReady of [true, false]) {
+    for (const parakeetReady of [true, false]) {
+      assert.doesNotMatch(engineMessage({ whisperReady, parakeetReady }), /[\u2013\u2014]|::/);
+    }
+  }
+});
+
+async function setup(status = {}) {
+  const dom = installFakeDom();
+  const make = (tag) => {
+    const node = dom.document.createElement(tag);
+    dom.document.body.append(node);
+    return node;
+  };
+  const engine = make("div");
+  engine.append(dom.document.createElement("span"), dom.document.createElement("span"));
+  const modelList = make("ul");
+  const models = {
+    fast: { profile: "fast", name: "Whisper Small", available: false, approxBytes: 5e8 },
+    parakeet: { profile: "parakeet", name: "Parakeet v3", available: false, approxBytes: 2e9 },
+  };
+  let onProgress;
+  const request = deferred();
+  window.localFlow = {
+    getSetupStatus: async () => ({
+      whisperAvailable: true, parakeetAvailable: true, modelsDir: "C:/modelos", activeProfile: "fast", models, ...status,
+    }),
+    downloadModel: () => request.promise,
+    cancelModelDownload() {},
+    onSetupProgress: (handler) => { onProgress = handler; },
+  };
+  const said = [];
+  const controller = createSetupController({
+    summaryStatus: make("span"),
+    whisperEngineStatus: engine,
+    modelsDirPath: make("p"),
+    modelList,
+    onAnnounce: (text) => said.push(text),
+  });
+  await controller.refresh();
+  const row = (index) => ({
+    node: modelList.children[index],
+    main: modelList.children[index].querySelector(".model-button"),
+    use: modelList.children[index].querySelector(".model-use"),
+    bar: modelList.children[index].querySelector(".model-progress"),
+    meta: modelList.children[index].querySelector(".model-meta"),
+    note: modelList.children[index].querySelector(".field-note"),
+  });
+  return { ...dom, controller, models, request, said, row, progress: (value) => onProgress(value) };
+}
+
+test("o download é uma barra de progresso com valor", async () => {
+  const { row, progress } = await setup();
+  assert.equal(row(0).bar.hidden, true);
+  row(0).main.click();
+  progress({ profile: "fast", ratio: 0.426, received: 2e8, total: 5e8 });
+  const { bar } = row(0);
+  assert.equal(bar.hidden, false);
+  assert.equal(bar.getAttribute("role"), "progressbar");
+  assert.equal(bar.getAttribute("aria-label"), "Download de Whisper Small");
+  assert.equal(bar.getAttribute("aria-valuenow"), "43");
+  assert.equal(row(0).main.textContent, "Cancelar");
+});
+
+test("cancelar não é erro: a linha volta a não baixado", async () => {
+  const { row, request, said } = await setup();
+  row(0).main.click();
+  request.resolve({ cancelled: true });
+  await settle();
+  assert.equal(row(0).note.hidden, true);
+  assert.match(row(0).meta.textContent, /não baixado/);
+  assert.equal(row(0).main.textContent, "Baixar");
+  assert.equal(said.at(-1), "Download de Whisper Small cancelado.");
+});
+
+test("falha aparece na linha, sem o prefixo do Electron, e some na nova tentativa", async () => {
+  const { row, request } = await setup();
+  row(0).main.click();
+  request.reject(new Error("Error invoking remote method 'setup:download': Error: Sem internet."));
+  await settle();
+  const { note } = row(0);
+  assert.equal(note.textContent, "Sem internet.");
+  assert.equal(note.dataset.tone, "error");
+  assert.equal(note.getAttribute("role"), "alert");
+  row(0).main.click();
+  assert.equal(note.hidden, true);
+});
+
+test("mecanismo ausente avisa só nas linhas que dependem dele", async () => {
+  const { row } = await setup({ parakeetAvailable: false });
+  assert.equal(row(0).note.hidden, true);
+  assert.equal(row(0).main.disabled, false);
+  assert.equal(row(1).note.dataset.tone, "warning");
+  assert.equal(row(1).main.disabled, true);
+});
+
+test("usar um modelo não perde o foco quando o botão some", async () => {
+  const { row, models, controller, document } = await setup();
+  models.fast.available = true;
+  await controller.refresh();
+  assert.equal(row(0).use.hidden, false);
+  row(0).use.focus();
+  controller.setActiveProfile("fast");
+  assert.equal(row(0).use.hidden, true);
+  assert.equal(document.activeElement, row(0).main);
 });

@@ -111,6 +111,39 @@ function stripNonSpeech(text) {
     .trim();
 }
 
+// Engine output can carry the dictated text, and error messages reach the log
+// and the screen. Report the exit code only.
+function engineExitError(engine, exitCode) {
+  const error = new Error(`O ${engine} terminou com código ${exitCode}.`);
+  error.code = "ENGINE_EXIT";
+  error.exitCode = exitCode;
+  return error;
+}
+
+// JSON.parse quotes the input in its own error message, which would leak the
+// dictated text the same way.
+function parseEngineJson(engine, raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const error = new Error(`O ${engine} devolveu uma resposta inválida.`);
+    error.code = "ENGINE_OUTPUT";
+    throw error;
+  }
+}
+
+// An antivirus or indexer can hold the folder for a moment. The text is already
+// transcribed, so a leftover folder (removed by housekeeping later) must not
+// turn into a lost dictation.
+async function removeJobDir(jobDir) {
+  await rm(jobDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 3,
+    retryDelay: 50,
+  }).catch(() => {});
+}
+
 function extractTranscription(json) {
   if (typeof json?.text === "string") {
     return json.text.trim();
@@ -199,11 +232,7 @@ function runProcess(executable, args, options = {}) {
         return;
       }
       if (code !== 0) {
-        finish(
-          new Error(
-            `O Whisper terminou com código ${code}. ${stderr || stdout}`.trim(),
-          ),
-        );
+        finish(engineExitError("Whisper", code));
         return;
       }
       finish(null, { stdout, stderr });
@@ -341,7 +370,10 @@ async function transcribeWav({
       signal,
     });
     throwIfAborted(signal);
-    const json = JSON.parse(await readFile(`${outputBase}.json`, "utf8"));
+    const json = parseEngineJson(
+      "Whisper",
+      await readFile(`${outputBase}.json`, "utf8"),
+    );
     throwIfAborted(signal);
     const text = stripNonSpeech(extractTranscription(json));
     const segments = extractSegments(json);
@@ -358,16 +390,19 @@ async function transcribeWav({
       elapsedMs: Date.now() - startedAt,
     };
   } finally {
-    await rm(jobDir, { recursive: true, force: true });
+    await removeJobDir(jobDir);
   }
 }
 
 module.exports = {
   MODEL_FILES,
+  engineExitError,
   extractSegments,
   extractTranscription,
   getModelPath,
   inspectRuntime,
+  parseEngineJson,
+  removeJobDir,
   runProcess,
   stripNonSpeech,
   transcribeWav,

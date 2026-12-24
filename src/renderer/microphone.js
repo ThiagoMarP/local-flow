@@ -9,6 +9,9 @@
 // stream nobody starts is closed by release() or after PREPARED_TTL_MS.
 const PREROLL_MS = 500;
 const PREPARED_TTL_MS = 2500;
+// The worklet answers a flush within a few milliseconds. If the audio thread is
+// gone it never does, and stopping a dictation must not depend on it.
+const FLUSH_LIMIT_MS = 120;
 
 function stopTracks(stream) {
   stream?.getTracks().forEach((track) => track.stop());
@@ -36,7 +39,11 @@ async function openStream(attempts, isCurrent) {
   throw lastError;
 }
 
-export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" }) {
+export function createMicrophone({
+  onFrame,
+  onLost = () => {},
+  workletUrl = "./capture-worklet.js",
+}) {
   let context = null;
   let processor = null;
   let graphPending = null;
@@ -47,6 +54,9 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
   let prepared = null;
   // Opens still in flight; warmUp() must not park the context under them.
   let opening = 0;
+  // Resolves the drain() waiting for the worklet's last partial frame.
+  let finishFlush = null;
+  let draining = null;
 
   function handleFrame(frame) {
     if (live) {
@@ -84,7 +94,10 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
           sink.gain.value = 0;
           node.connect(sink);
           sink.connect(next.destination);
-          node.port.onmessage = (event) => handleFrame(event.data);
+          node.port.onmessage = (event) => {
+            if (event.data.flushed) finishFlush?.();
+            else handleFrame(event.data);
+          };
           context = next;
           processor = node;
         } catch (error) {
@@ -124,6 +137,15 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
     // Drop a partial frame the worklet kept from the previous dictation.
     processor.port.postMessage("reset");
     stream = input;
+    // Fires when the device goes away (unplugged, Bluetooth drop), never for
+    // our own track.stop().
+    for (const track of input.getTracks()) {
+      track.onended = () => {
+        if (stream !== input) return;
+        if (live) onLost();
+        else release();
+      };
+    }
     source = context.createMediaStreamSource(input);
     source.connect(processor);
     // A suspend() from the previous dictation may still be queued; this resume
@@ -133,6 +155,8 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
 
   function disconnect() {
     live = false;
+    draining = null;
+    finishFlush?.();
     source?.disconnect();
     source = null;
     stopTracks(stream);
@@ -194,6 +218,36 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
     return [];
   }
 
+  // Keeps capturing for a moment after the user stops and then asks the worklet
+  // for the frame it was still filling, so the end of the last word is not cut.
+  // Frames keep arriving through onFrame until this resolves. Resolves at once
+  // when nothing is being recorded.
+  function drain(tailMs = 80) {
+    if (!live) return Promise.resolve();
+    if (!draining) {
+      const current = captureTail(tailMs).finally(() => {
+        if (draining === current) draining = null;
+      });
+      draining = current;
+    }
+    return draining;
+  }
+
+  async function captureTail(tailMs) {
+    const input = stream;
+    await new Promise((resolve) => window.setTimeout(resolve, tailMs));
+    if (!live || stream !== input) return;
+    await new Promise((resolve) => {
+      const timer = window.setTimeout(() => finishFlush?.(), FLUSH_LIMIT_MS);
+      finishFlush = () => {
+        window.clearTimeout(timer);
+        finishFlush = null;
+        resolve();
+      };
+      processor.port.postMessage("flush");
+    });
+  }
+
   function stop() {
     release();
     if (stream) disconnect();
@@ -216,6 +270,7 @@ export function createMicrophone({ onFrame, workletUrl = "./capture-worklet.js" 
     prepare,
     release,
     start,
+    drain,
     stop,
     warmUp,
     get sampleRate() {
