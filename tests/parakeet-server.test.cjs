@@ -84,6 +84,16 @@ test("passa a chave pela variável de ambiente, nunca pela linha de comando", as
   }
 });
 
+test("aceita limite de tempo fracionário, como o do fim de uma reunião", async () => {
+  const runtime = fakeRuntime();
+  const server = createServer(runtime);
+  try {
+    assert.equal(await server.transcribe(request({ timeoutMs: 136447.875 })), "Olá.");
+  } finally {
+    server.dispose();
+  }
+});
+
 test("ditados simultâneos compartilham a mesma subida", async () => {
   const runtime = fakeRuntime({ readyAfter: 3 });
   const server = createServer(runtime);

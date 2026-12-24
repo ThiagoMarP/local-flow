@@ -305,3 +305,21 @@ test("o andamento só conta partes quando há mais de uma", () => {
   assert.equal(progressText({ stage: "transcribing", part: 1, parts: 1 }), "Transcrevendo…");
   assert.equal(progressText({ stage: "summarizing", part: 2, parts: 3 }), "Resumindo parte 2 de 3");
 });
+
+test("reunião pronta pode ser transcrita de novo, só com o cartão aberto", async (t) => {
+  const { cards, click } = await open(t, [{ ...DONE, canRetryTranscription: true }]);
+  const [card] = cards();
+  assert.equal(card.querySelector(".meeting-problem").hidden, true);
+  await click(card.querySelector(".meeting-toggle"));
+  const redo = card.querySelectorAll(".meeting-tools button")[2];
+  assert.equal(redo.hidden, false);
+  assert.equal(redo.textContent, "Transcrever de novo");
+  let asked;
+  window.localFlow.retryMeetingTranscription = async (id) => {
+    asked = id;
+    return { ...DONE, state: "processing", canRetryTranscription: false };
+  };
+  await click(redo);
+  assert.equal(asked, DONE.id);
+  assert.equal(card.querySelector(".meeting-progress").hidden, false);
+});

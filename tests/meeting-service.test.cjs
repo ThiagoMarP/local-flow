@@ -303,3 +303,27 @@ test("só o canal da chamada pode falar outro idioma", async () => {
   await service.run({ micWav: wav(1), systemWav: wav(1) });
   assert.deepStrictEqual(guards, [undefined, "foreign-script"]);
 });
+
+test("a reunião usa as substituições e o dicionário do ditado", async () => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lf-meeting-terms-"));
+  try {
+    const chunk = path.join(dir, "chunks", "000000");
+    await fs.mkdir(chunk, { recursive: true });
+    await fs.writeFile(path.join(chunk, "mic.wav"), wav(10));
+    await fs.writeFile(path.join(chunk, "system.wav"), wav(0));
+    // "type script" is split between two segments of the same turn.
+    const service = new MeetingService({ transcribeWav: async () => ({ text: "", segments: [
+      { from: 0, to: 900, text: "abre o zarpe e o type" },
+      { from: 900, to: 1500, text: "script do projeto" },
+    ] }) });
+    const result = await service.runFromChunkFiles({ dir, chunkCount: 1,
+      vocabulary: ["TypeScript"], replacements: [{ from: "zarpe", to: "ZARP" }] });
+    assert.equal(result.turns[0].text, "abre o ZARP e o TypeScript do projeto");
+    assert.equal(result.transcript, "[Você] abre o ZARP e o TypeScript do projeto");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

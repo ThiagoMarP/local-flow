@@ -872,8 +872,9 @@ function syncMeetingModel() {
   meetingControls.setModelReady(availableProfiles[meetingProfileSelect.value]?.available === true);
   const voice = modelName(meetingProfileSelect.value) || "um modelo a escolher";
   const summary = meetingSummaryModelSelect.value;
+  const summaryText = summary === "auto" ? "resumo no melhor modelo instalado" : `resumo com ${summary}`;
   document.querySelector("#meetingModelHint").textContent =
-    `Transcrição com ${voice}, ${summary ? `resumo com ${summary}` : "sem resumo"}`;
+    `Transcrição com ${voice}, ${summary ? summaryText : "sem resumo"}`;
 }
 
 meetingProfileSelect.addEventListener("change", syncMeetingModel);

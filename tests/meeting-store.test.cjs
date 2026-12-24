@@ -161,14 +161,15 @@ test("get traz as falas com horário quando existem", async () => {
   }
 });
 
-test("canRetryTranscription exige falha e áudio no disco", async () => {
+test("canRetryTranscription exige reunião encerrada e áudio no disco", async () => {
   const base = await tempBase();
   try {
     const cases = {
       "2026-06-30T10-00-00-000Z": ["failed", true, true],
       "2026-06-30T10-00-01-000Z": ["partial", true, true],
-      "2026-06-30T10-00-02-000Z": ["done", true, false],
+      "2026-06-30T10-00-02-000Z": ["done", true, true],
       "2026-06-30T10-00-03-000Z": ["failed", false, false],
+      "2026-06-30T10-00-04-000Z": ["processing", true, false],
     };
     for (const [id, [state, audio]] of Object.entries(cases)) {
       await mkdir(path.join(base, id, "chunks", audio ? "000000" : ""), { recursive: true });

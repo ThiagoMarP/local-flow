@@ -204,7 +204,7 @@ test("tentar de novo devolve processing na hora e conclui pela fila", () => with
   const meeting = await app.invoke("meetings:get", id);
   assert.equal(meeting.state, "done");
   assert.equal(meeting.transcript, "[Você] oi");
-  assert.equal(meeting.canRetryTranscription, false);
+  await rm(path.join(app.base, id, "chunks"), { recursive: true });
   await assert.rejects(app.invoke("meetings:retry-transcription", id), /Não há áudio/);
 }));
 
@@ -222,6 +222,46 @@ test("nova tentativa pior mantém a transcrição parcial anterior", () => withA
   await app.controller.queue;
   assert.deepEqual(await app.invoke("meetings:get", id), before);
 }));
+
+test("reunião pronta é refeita com o modelo atual, e só perde o texto para um melhor", () => withApp(async (app) => {
+  const id = await app.record();
+  await app.finish(id);
+  const transcribe = app.transcribe;
+  app.transcribe = failing;
+  await app.invoke("meetings:retry-transcription", id);
+  await app.controller.queue;
+  const kept = await app.invoke("meetings:get", id);
+  assert.equal(kept.state, "done");
+  assert.equal(kept.transcript, "[Você] oi");
+  assert.match(app.notices.at(-1), /A anterior foi mantida/);
+
+  app.transcribe = async (options) => {
+    await transcribe(options);
+    return { text: "", segments: [{ from: 0, to: 900, text: "oi, tudo bem?" }] };
+  };
+  await app.invoke("meetings:retry-transcription", id);
+  await app.controller.queue;
+  assert.equal((await app.invoke("meetings:get", id)).transcript, "[Você] oi, tudo bem?");
+}));
+
+test("todo resumo roda com o Ollama aberto", () => {
+  let open = false;
+  const withOllama = async (work) => {
+    open = true;
+    try { return await work(); } finally { open = false; }
+  };
+  return withApp(async (app) => {
+    app.summarize = async () => {
+      assert.equal(open, true);
+      return { applied: true, markdown: "# Ata" };
+    };
+    const id = await app.record();
+    await app.finish(id);
+    assert.equal((await app.store.record(id)).summarized, true);
+    await app.invoke("meetings:regenerate-summary", id);
+    assert.equal(open, false);
+  }, { withOllama });
+});
 
 test("reinício com a transcrição pronta só refaz o resumo", () => withApp(async (app) => {
   const id = await app.record();

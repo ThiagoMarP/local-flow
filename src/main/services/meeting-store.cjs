@@ -76,7 +76,7 @@ class MeetingStore {
       profile: typeof meta.profile === "string" ? meta.profile : null,
       hasTranscript,
       hasAudio,
-      canRetryTranscription: hasAudio && ["failed", "partial"].includes(state),
+      canRetryTranscription: hasAudio && ["failed", "partial", "done"].includes(state),
       summaryError: !summaryText && typeof meta.summaryError === "string" ? meta.summaryError : null,
       hasSummary: Boolean(summaryText),
       summary: summaryText,

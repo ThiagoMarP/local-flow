@@ -176,7 +176,11 @@ export function createMeetingsController({
     const copySummary = button({ label: "Copiar resumo", iconName: "copy" });
     const summarize = button({ label: "Gerar resumo" });
     const tools = element("div", "meeting-tools");
-    tools.append(copySummary, summarize);
+    // A finished meeting keeps this out of sight until it is opened; one that
+    // failed shows it with the problem.
+    const redo = button({ label: "Transcrever de novo", iconName: "retry" });
+    redo.title = retry.title;
+    tools.append(copySummary, summarize, redo);
     const transcript = element("details", "meeting-transcript");
     const transcriptTitle = disclosure();
     body.append(summary, tools, transcript);
@@ -284,10 +288,14 @@ export function createMeetingsController({
         }
 
         const trouble = actionError || next.error || next.summaryError || "";
-        problem.hidden = Boolean(working_) || (!trouble && !next.canRetryTranscription);
+        const finished = next.state === "done";
+        const canRetry = next.canRetryTranscription === true;
+        problem.hidden = Boolean(working_) || (!trouble && (finished || !canRetry));
         setText(problemText, trouble);
         problemText.hidden = !trouble;
-        retry.hidden = !next.canRetryTranscription;
+        retry.hidden = finished || !canRetry;
+        redo.hidden = !finished || !canRetry;
+        redo.setAttribute("aria-disabled", String(Boolean(running)));
 
         const hasSummary = Boolean(next.summary?.trim());
         if (!before || before.summary !== next.summary || before.state !== next.state) {
@@ -302,7 +310,7 @@ export function createMeetingsController({
         summarize.setAttribute("aria-disabled", String(Boolean(running)));
         summarize.querySelector(".button-label").textContent = hasSummary ? "Refazer resumo" : "Gerar resumo";
         summarize.title = hasSummary ? "Gerar o resumo de novo com o modelo atual" : "";
-        tools.hidden = copySummary.hidden && summarize.hidden;
+        tools.hidden = copySummary.hidden && summarize.hidden && redo.hidden;
 
         transcript.hidden = !next.hasTranscript;
         transcriptTitle.label.textContent = next.turns > 0
@@ -325,11 +333,13 @@ export function createMeetingsController({
     wireCopy(copySummary, () => current.summary);
     summarize.addEventListener("click", () =>
       run("Gerando o resumo…", (meetingId) => window.localFlow.regenerateMeetingSummary(meetingId)));
-    retry.addEventListener("click", () => {
-      run("Transcrevendo de novo…", (meetingId) => window.localFlow.retryMeetingTranscription(meetingId));
-      // The progress took the place of this button.
-      toggle.focus();
-    });
+    for (const again of [retry, redo]) {
+      again.addEventListener("click", () => {
+        run("Transcrevendo de novo…", (meetingId) => window.localFlow.retryMeetingTranscription(meetingId));
+        // The progress took the place of this button.
+        toggle.focus();
+      });
+    }
     wireConfirm(remove, "Excluir reunião?", async () => {
       const visible = visibleCards();
       const place = visible.indexOf(card);

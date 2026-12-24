@@ -56,6 +56,14 @@ Para os modos **limpo** e **inteligente**, instale o
 ollama pull qwen2.5:3b
 ```
 
+Para resumos de reunião mais fiéis, baixe também um modelo maior. O aplicativo usa
+o melhor que encontrar:
+
+```powershell
+ollama pull qwen3.5:9b   # o melhor; precisa de uns 8 GB de memória livre
+ollama pull qwen3.5:4b   # intermediário
+```
+
 O status do Ollama aparece em **Configurações → Revisão**. Sem o Ollama, o modo
 **literal** continua funcionando normalmente.
 
