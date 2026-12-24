@@ -318,3 +318,27 @@ fala. **A janela de 2 minutos fica.**
   acertou o assunto e o 9B acertou também quem ficou com cada tarefa. No
   processador levaram 68, 156 e 274 segundos. Se o melhor passar do tempo, o
   menor assume. Quem tinha o 3B, que era o padrão, passa para o automático.
+
+## 2026-12-24: O app percebe a chamada e pergunta se grava
+
+Uma chamada é um programa conhecido (Discord, Zoom, Teams e outros) com o
+microfone aberto. No navegador, o que separa o Meet de qualquer outra página é o
+título da janela. `call-monitor.ps1` olha as sessões de áudio do Windows a cada
+2 segundos.
+
+- **Pergunta e nunca grava sozinho.** Sem resposta em 1 minuto, o aviso some.
+  "Agora não" vale até aquela chamada acabar.
+- **No fim da chamada pergunta se para**, e nunca para sozinho. Uma gravação
+  esquecida continua com o que tocar depois, e um vídeo já virou tarefa num
+  resumo.
+- **Lista fechada de programas.** Ditado, gravador e OBS também abrem o
+  microfone, e perguntar neles seria ruído. Em WhatsApp, Telegram e Signal só
+  conta com som do outro lado, senão mensagem de voz pareceria chamada.
+- **Entra 3 segundos depois e sai 10 segundos depois**, para trocar de fone ou de
+  aba não virar outra chamada.
+- **Sessões de áudio, e não o registro do Windows.** O histórico de uso do
+  microfone no registro seria mais simples, mas estava parado no computador em
+  que foi testado.
+- O aviso fica no topo, onde está o cursor, não tira o foco da chamada e só a
+  pílula recebe clique. Os títulos das janelas não vão para o log.
+- Desligado em **Configurações → Reuniões**, o monitor nem roda.

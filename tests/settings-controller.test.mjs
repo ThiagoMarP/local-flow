@@ -58,7 +58,7 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
   elements.maxDurationSelect = field("maxDurationSelect", [["600", "10 minutos"]]);
   for (const name of [
     "vocabularyInput", "revisionEnabledInput", "ruleTestInput", "autoPasteInput", "restoreClipboardInput",
-    "soundCuesInput", "launchAtLoginInput", "startMinimizedInput",
+    "soundCuesInput", "callPromptInput", "launchAtLoginInput", "startMinimizedInput",
   ]) elements[name] = make("input", name);
   for (const name of [
     "replacementRulesTable", "snippetRulesTable", "ruleTestOutput", "settingsSaveStatus", "ollamaStatus",

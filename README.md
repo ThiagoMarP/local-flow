@@ -25,6 +25,8 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
   reuniões e as palavras da semana.
 - Gravação e transcrição de reuniões com microfone e áudio do sistema, salvas no
   histórico local.
+- Aviso quando uma chamada começa (Discord, Meet, Zoom, Teams e outros),
+  perguntando se é para gravar.
 - Privacidade por padrão: logs apenas com metadados, sem conteúdo do usuário.
 
 ## Requisitos
@@ -79,6 +81,10 @@ botões do Meet e do Zoom.
 
 No painel, **Cancelar** encerra o ditado sem transcrever. Se uma transcrição
 falhar, **Tentar de novo** aproveita a mesma fala.
+
+Quando você entra numa chamada, um aviso no topo da tela pergunta se é para
+gravar, e outro pergunta se é para parar quando ela termina. Nada é gravado sem a
+sua resposta. Para desligar, use **Configurações → Reuniões**.
 
 Na página **Reuniões**, use **Gravar reunião** e **Parar reunião**; o áudio é
 salvo em blocos locais e a transcrição continua em segundo plano. Se o aplicativo

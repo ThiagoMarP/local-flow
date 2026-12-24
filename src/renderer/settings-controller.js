@@ -55,6 +55,7 @@ export function createSettingsController({
   shortcutSelect,
   meetingShortcutSelect,
   repasteShortcutSelect,
+  callPromptInput,
   meetingCaptureModeSelect,
   meetingProfileSelect,
   meetingSummaryModelSelect,
@@ -87,6 +88,7 @@ export function createSettingsController({
     shortcutSelect,
     meetingShortcutSelect,
     repasteShortcutSelect,
+    callPromptInput,
     meetingCaptureModeSelect,
     meetingProfileSelect,
     meetingSummaryModelSelect,
@@ -228,6 +230,7 @@ export function createSettingsController({
       shortcut: shortcutSelect.value,
       meetingShortcut: meetingShortcutSelect.value,
       repasteShortcut: repasteShortcutSelect.value,
+      callPrompt: callPromptInput.checked,
       meetingCaptureMode: meetingCaptureModeSelect.value,
       meetingProfile: meetingProfileSelect.value,
       meetingSummaryModel: meetingSummaryModelSelect.value,
@@ -288,6 +291,7 @@ export function createSettingsController({
     autoPasteInput.checked = settings.autoPaste;
     restoreClipboardInput.checked = false;
     soundCuesInput.checked = settings.soundCues !== false;
+    callPromptInput.checked = settings.callPrompt !== false;
     launchAtLoginInput.checked = settings.launchAtLogin;
     startMinimizedInput.checked = settings.startMinimized;
     syncRevisionControls();

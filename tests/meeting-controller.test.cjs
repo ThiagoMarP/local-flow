@@ -82,3 +82,14 @@ test("mensagens de falha dizem o que fazer", () => {
   assert.match(summaryFailureMessage("ollama-http-404"), /modelo/);
   assert.match(summaryFailureMessage("invalid-response"), /Tente de novo/);
 });
+
+test("avisa quando a gravação começa e quando para, uma vez cada", () => {
+  const changes = [];
+  const controller = new MeetingController({ onRecordingChange: (value) => changes.push(value) });
+  assert.equal(controller.capturing, false);
+  controller.capturing = true;
+  controller.capturing = true;
+  controller.capturing = false;
+  controller.capturing = false;
+  assert.deepEqual(changes, [true, false]);
+});
