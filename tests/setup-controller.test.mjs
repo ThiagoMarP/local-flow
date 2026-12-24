@@ -105,7 +105,7 @@ async function setup(status = {}) {
     meta: modelList.children[index].querySelector(".model-meta"),
     note: modelList.children[index].querySelector(".field-note"),
   });
-  return { ...dom, controller, models, request, said, row, progress: (value) => onProgress(value) };
+  return { ...dom, controller, engine, modelList, models, request, said, row, progress: (value) => onProgress(value) };
 }
 
 test("o download é uma barra de progresso com valor", async () => {
@@ -119,6 +119,17 @@ test("o download é uma barra de progresso com valor", async () => {
   assert.equal(bar.getAttribute("aria-label"), "Download de Whisper Small");
   assert.equal(bar.getAttribute("aria-valuenow"), "43");
   assert.equal(row(0).main.textContent, "Cancelar");
+});
+
+test("os botões dizem de qual modelo são", async () => {
+  const { row, models, controller } = await setup();
+  const names = (index) => [row(index).main, row(index).use].map((node) => node.getAttribute("aria-label"));
+  assert.deepEqual(names(1), ["Baixar Parakeet v3", "Usar este: Parakeet v3"]);
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(names(1)[0], "Baixar novamente Parakeet v3");
+  row(0).main.click();
+  assert.equal(names(0)[0], "Cancelar download do Small");
 });
 
 test("cancelar não é erro: a linha volta a não baixado", async () => {
@@ -162,4 +173,56 @@ test("usar um modelo não perde o foco quando o botão some", async () => {
   controller.setActiveProfile("fast");
   assert.equal(row(0).use.hidden, true);
   assert.equal(document.activeElement, row(0).main);
+});
+
+test("um ditado trava as linhas, e depois o foco volta ao botão que o tinha", async () => {
+  const { row, controller, document } = await setup();
+  row(0).main.focus();
+  controller.setDisabled(true);
+  assert.equal(row(0).main.disabled, true);
+  controller.setDisabled(false);
+  assert.equal(document.activeElement, row(0).main);
+});
+
+test("clique duplo em Baixar não cancela o download que começou", async () => {
+  const { row, Event } = await setup();
+  let cancelled = 0;
+  window.localFlow.cancelModelDownload = () => { cancelled += 1; };
+  for (const detail of [1, 2]) row(0).main.dispatchEvent(new Event("click", { bubbles: true, detail }));
+  assert.equal(row(0).main.textContent, "Cancelar");
+  assert.equal(cancelled, 0);
+});
+
+test("na primeira vez o aviso do mecanismo vira o convite para baixar", async () => {
+  assert.equal(engineMessage({ whisperReady: true, parakeetReady: true, installed: 0 }),
+    "Falta só baixar um modelo para começar");
+  assert.equal(engineMessage({ whisperReady: true, parakeetReady: true, installed: 1 }),
+    "Tudo pronto para transcrever");
+  const { engine, models, controller } = await setup();
+  assert.equal(engine.classList.contains("is-first-run"), true);
+  assert.equal(engine.classList.contains("error"), false);
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(engine.classList.contains("is-first-run"), false);
+});
+
+test("o sinal do mecanismo é verde só quando já dá para transcrever com tudo", async () => {
+  const { engine, models, controller } = await setup();
+  assert.equal(engine.classList.contains("is-ready"), false, "nenhum modelo baixado");
+  models.parakeet.available = true;
+  await controller.refresh();
+  assert.equal(engine.classList.contains("is-ready"), true);
+  const broken = await setup({ parakeetAvailable: false });
+  broken.models.fast.available = true;
+  await broken.controller.refresh();
+  assert.equal(broken.engine.classList.contains("is-ready"), false, "falta uma parte");
+  assert.equal(broken.engine.classList.contains("error"), true);
+});
+
+test("sem mecanismo nenhum, o aviso de cima fala por todas as linhas", async () => {
+  const { engine, modelList } = await setup({ whisperAvailable: false, parakeetAvailable: false });
+  assert.equal(engine.classList.contains("error"), true);
+  assert.match(engine.textContent, /Reinstale o Local Flow/);
+  assert.equal(modelList.querySelectorAll(".field-note").every((note) => note.hidden), true);
+  assert.equal(modelList.querySelectorAll(".model-button").every((button) => button.disabled), true);
 });

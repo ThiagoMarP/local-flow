@@ -27,13 +27,13 @@ test("resume os erros de microfone pela causa", () => {
 test("resume as falhas do motor de transcrição", () => {
   assert.equal(
     capsuleErrorLabel(
-      'Falha na transcrição: O modelo do perfil "standard" ainda não foi baixado. Abra o Local Flow e baixe o modelo em Configuração antes de ditar.',
+      "Falha na transcrição: O modelo Medium ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
     ),
     "Modelo não baixado",
   );
   assert.equal(
     capsuleErrorLabel(
-      "Falha na transcrição: O modelo Parakeet ainda não foi baixado. Baixe-o em Configuração antes de ditar.",
+      "Falha na transcrição: O modelo Parakeet v3 ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
     ),
     "Modelo não baixado",
   );

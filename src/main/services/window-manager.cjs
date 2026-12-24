@@ -159,12 +159,15 @@ class WindowManager {
 
   createDashboard({ query } = {}) {
     this.dashboardWindow = new this.BrowserWindowClass({
-      width: 820,
+      width: 880,
       height: 720,
       minWidth: 680,
       minHeight: 600,
-      backgroundColor: "#00000000",
-      backgroundMaterial: "acrylic",
+      backgroundColor: "#03050f",
+      // The page goes up to the edge and Windows draws only its three buttons
+      // over it; .titlebar in styles.css is what drags the window.
+      titleBarStyle: "hidden",
+      titleBarOverlay: { color: "#00000000", symbolColor: "#aab6d8", height: 40 },
       title: "Local Flow",
       icon: path.join(this.projectRoot, "assets", "icon.ico"),
       show:
@@ -191,6 +194,11 @@ class WindowManager {
       path.join(this.projectRoot, "src", "renderer", "index.html"),
       query ? { query } : undefined,
     );
+    // Without background throttling the page keeps being told it is visible.
+    // These say when nobody can see it, so its animation stops.
+    for (const change of ["show", "hide", "minimize", "restore"]) {
+      this.dashboardWindow.on(change, () => this.sendDashboardVisibility());
+    }
     this.dashboardWindow.on("close", (event) => {
       if (!this.isQuitting && this.persistentWindowRun) {
         event.preventDefault();
@@ -205,10 +213,18 @@ class WindowManager {
     this.dashboardWindow.on("closed", () => {
       this.dashboardWindow = null;
     });
-    this.dashboardWindow.webContents.once(
-      "did-finish-load",
-      () => this.onDashboardReady?.(this.dashboardWindow),
-    );
+    this.dashboardWindow.webContents.once("did-finish-load", () => {
+      this.sendDashboardVisibility();
+      this.onDashboardReady?.(this.dashboardWindow);
+    });
+  }
+
+  sendDashboardVisibility() {
+    const window = this.dashboardWindow;
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send("window:state", {
+      visible: window.isVisible() && !window.isMinimized(),
+    });
   }
 
   createCapsule() {

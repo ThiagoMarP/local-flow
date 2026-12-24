@@ -31,9 +31,10 @@ seu computador: não é necessário criar conta e o áudio é removido depois do
 
 ## 2. Baixe o modelo de voz
 
-1. No Local Flow, abra a aba **Modelos**.
+1. No Local Flow, abra a página **Modelos**.
 2. Em **Small · rápido**, clique em **Baixar** e espere terminar.
-3. Em **Configurações**, escolha o perfil **Rápido · Small**.
+3. O primeiro modelo baixado já entra em uso. Se você baixar outro, clique em
+   **Usar este** para trocar.
 
 Com isso, o ditado já funciona. Clique onde deseja escrever, aperte
 **Ctrl + Shift + Espaço**, fale e aperte o mesmo atalho novamente para
@@ -44,7 +45,7 @@ transcrever e colar o texto.
 Esta é a configuração usada no dia a dia, pensada para responder rápido e ainda
 entregar texto bem pontuado:
 
-- **Perfil de voz:** Rápido · Small.
+- **Modelo de voz:** Small · rápido.
 - **Tratamento do texto:** Limpo.
 - **Modelo de revisão:** `qwen2.5:3b` no Ollama.
 - **Colar automaticamente:** ligado.
@@ -71,17 +72,18 @@ Literal.
    ```
 
 4. Espere o download terminar. O Ollama pode permanecer aberto em segundo plano.
-5. Volte ao Local Flow → **Configurações** → em **Tratamento do texto**, escolha
-   **Limpo**. Em **Modelo de revisão**, selecione `qwen2.5:3b`.
+5. Volte ao Local Flow → **Configurações → Revisão** → em **Tratamento do
+   texto**, escolha **Limpo**. Em **Modelo de revisão**, selecione `qwen2.5:3b`.
 
 Quando o indicador do Ollama aparecer como disponível, a configuração está
 pronta.
 
 ## Dicas para reconhecer melhor nomes e termos
 
-Em **Configurações → Vocabulário de contexto**, escreva nomes de pessoas,
-marcas, siglas e termos técnicos que você fala com frequência, separados por
-vírgula. Para um erro que se repete, use **Substituições**, por exemplo:
+Em **Configurações → Ditado → Vocabulário de contexto**, escreva nomes de
+pessoas, marcas, siglas e termos técnicos que você fala com frequência, separados
+por vírgula. Para um erro que se repete, use **Configurações → Personalização →
+Substituições**, por exemplo:
 
 ```text
 codecs => Codex

@@ -111,7 +111,7 @@ const SYSTEM_PROMPT = [
   "Leia a transcrição e gere uma ata estruturada, ignorando conversas informais, interrupções, palavras de preenchimento e assuntos fora do escopo.",
   "Gere a ata ESTRITAMENTE neste formato Markdown:",
   "",
-  "# Ata da Reunião",
+  "# [assunto principal desta reunião, em até 6 palavras]",
   "",
   "## Resumo Executivo",
   "[parágrafo conciso, no máximo 4 linhas, com o objetivo principal e o resultado geral]",

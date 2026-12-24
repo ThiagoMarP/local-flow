@@ -22,7 +22,8 @@ test("summarize retorna a ata em markdown do modelo", async () => {
     assert.match(url, /\/api\/generate$/);
     const body = JSON.parse(options.body);
     assert.strictEqual(body.format, undefined);
-    assert.match(body.system, /Ata da Reunião/);
+    assert.match(body.system, /^# \[assunto principal/m);
+    assert.match(body.system, /## Resumo Executivo/);
     return {
       ok: true,
       json: async () => ({

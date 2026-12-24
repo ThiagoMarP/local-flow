@@ -202,3 +202,34 @@ de 24 mil caracteres, depois unidas, com contexto fixo de 12288. Quando a
 transcrição está pronta e só o resumo falhou, a nova tentativa refaz
 apenas o resumo. Uma transcrição refeita só substitui a anterior se não
 tiver mais trechos perdidos que ela.
+
+## 2026-12-22: Painel desenhado em células
+
+O painel segue uma regra: o que é sinal ao vivo é feito de células (fundo,
+logo, relógio, onda da voz, etapas do ditado, semana) e o que se lê ou se
+clica continua liso. O visual fica perto da logo sem atrapalhar a leitura.
+As linhas claras do fundo só existem no Início e param antes do texto, da
+barra lateral e dos cartões.
+
+![Painel antes e depois](docs/images/panel-before-after.webp)
+
+As cores são as da logo, azul e roxo. O verde fica reservado para o que está
+funcionando ou deu certo: atalho ativo, processamento local, configuração
+salva, modelo em uso, texto entregue ou copiado. Enquanto o aplicativo não
+sabe, o sinal fica cinza. Seleção e gráficos não usam verde.
+
+O fundo é canvas 2D, sem WebGL, porque o Parakeet usa a mesma GPU. São no
+máximo 24 quadros por segundo e nenhum com a janela escondida ou com os
+efeitos de animação do Windows desligados. A gravação exige que a janela
+nunca seja freada em segundo plano, e por isso ela não percebe sozinha que
+foi escondida: quem avisa é o processo principal, por `window:state`.
+
+A cápsula não mudou: os arquivos dela ficaram fora deste trabalho.
+
+## 2026-12-22: Transcrição que falhou pode ser repetida
+
+A fala de uma transcrição que falhou fica só na memória, até o próximo
+ditado ou até fechar o aplicativo. **Tentar de novo** usa as opções do
+momento, porque o que falhou pode ter sido o modelo escolhido. O texto vai
+para a área de transferência, sem colagem: o campo que esperava por ele
+pode não ser mais o mesmo.

@@ -2,8 +2,9 @@
 
 O modo é opcional. `Literal` continua como padrão. O texto original da
 transcrição é guardado com o resultado no histórico local dos novos ditados
-feitos nesse modo. `Copiar original` permite recuperá-lo; não altera texto já
-colado em outro aplicativo. Limpar o histórico remove as duas versões.
+feitos nesse modo. O botão `Original`, em **Última transcrição**, permite
+copiá-lo; não altera texto já colado em outro aplicativo. Limpar o histórico
+remove as duas versões.
 
 ## Fluxo
 

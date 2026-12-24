@@ -1,113 +1,85 @@
-// "Reuniões" page. Lists past meeting captures with their AI summary
-// and a lazily-loaded full transcript. Mirrors the History page pattern: a
-// light list up front, content built as DOM (no innerHTML) to stay within the
-// renderer's CSP and avoid injecting model output as markup.
-
+// "Reuniões": past meetings with their summary and transcript. Closed cards fit
+// many on the screen; cards are kept by id, so an update from the main process
+// never closes one or loses what was running in it.
+import { wireConfirm } from "./confirm-button.js";
+import { wireCopy } from "./copy-button.js";
+import { button, disclosure, element, emptyNote, setText, syncChildren } from "./dom.js";
+import { dayLabel, plural, PROFILE_NAMES, timeLabel } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
+import { createListSearch } from "./list-search.js";
 import { formatOffset, transcriptTurns } from "./meeting-transcript.js";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-const PROFILE_LABELS = {
-  fast: "Small",
-  standard: "Medium",
-  accurate: "Large V3 Turbo",
-  parakeet: "Parakeet v3",
+const NOTHING_FOUND = "Nenhuma reunião com esse texto";
+const BADGES = {
+  recording: "Gravando",
+  processing: "Processando",
+  failed: "Não transcrita",
+  partial: "Transcrição parcial",
 };
 
-function svgIcon(paths) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "15");
-  svg.setAttribute("height", "15");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.8");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("stroke-linejoin", "round");
-    svg.append(path);
-  }
-  return svg;
-}
-
-function formatDate(at) {
-  if (!at) return "Sem data";
-  return new Date(at).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatDuration(seconds) {
+function formatLength(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
   const minutes = Math.floor(total / 60);
-  return minutes > 0 ? `${minutes}min ${total % 60}s` : `${total}s`;
+  if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+  return minutes ? `${minutes} min` : `${total} s`;
+}
+
+// Summaries made before they had a title of their own all open like this, and a
+// small model can hand back the example of the prompt.
+const GENERIC_TITLE = /^(ata|resumo)( d[ae] reunião)?$|^assunto principal desta reunião/i;
+
+// The summary opens with "# title". Without one, the meeting goes by its date.
+export function meetingTitle(meeting) {
+  const title = (String(meeting.summary || "").match(/^#\s+(.+)$/m)?.[1] || "")
+    .replace(/\*\*|^\[|\]$/g, "").trim().replace(/\.$/, "");
+  if (title && !GENERIC_TITLE.test(title)) return title;
+  if (!meeting.at) return "Reunião sem data";
+  return `Reunião de ${new Date(meeting.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`;
+}
+
+// The first sentence of the summary, for a closed card.
+export function summaryExcerpt(summary) {
+  const line = String(summary || "").split("\n").map((raw) => raw.trim())
+    .find((text) => text && !text.startsWith("#"));
+  return (line || "").replace(/^[-*]\s+(\[[ xX]\]\s*)?/, "").replaceAll("**", "");
+}
+
+export function progressText({ stage, part, parts }) {
+  const doing = stage === "summarizing" ? "Resumindo" : "Transcrevendo";
+  return parts > 1 ? `${doing} parte ${part} de ${parts}` : `${doing}…`;
 }
 
 // Inline **bold** → <strong>, everything else as text.
-function appendInline(el, text) {
+function appendInline(node, text) {
   for (const part of String(text).split(/(\*\*[^*]+\*\*)/g)) {
-    if (/^\*\*[^*]+\*\*$/.test(part)) {
-      const strong = document.createElement("strong");
-      strong.textContent = part.slice(2, -2);
-      el.append(strong);
-    } else if (part) {
-      el.append(document.createTextNode(part));
-    }
+    if (/^\*\*[^*]+\*\*$/.test(part)) node.append(element("strong", "", part.slice(2, -2)));
+    else if (part) node.append(document.createTextNode(part));
   }
 }
 
-// Minimal renderer for the ata markdown: "# title", "## heading", "* / -"
-// bullets, "- [ ]" / "- [x]" checkboxes, plain paragraphs. Built as DOM, never
-// innerHTML (stays within the renderer CSP and never injects model output).
+// Minimal renderer for the markdown of a summary: headings, bullets, "- [ ]"
+// checkboxes and paragraphs. The title is on the card already.
 function renderSummary(markdown) {
   const fragment = document.createDocumentFragment();
   let list = null;
   for (const raw of String(markdown).split("\n")) {
     const line = raw.trim();
-    if (!line) {
-      list = null;
-      continue;
-    }
-    if (line.startsWith("# ")) {
-      list = null;
-      const heading = document.createElement("p");
-      heading.className = "meeting-h1";
-      heading.textContent = line.slice(2).trim();
-      fragment.append(heading);
-      continue;
-    }
-    if (line.startsWith("## ") || line.startsWith("### ")) {
-      list = null;
-      const heading = document.createElement("p");
-      heading.className = "meeting-h";
-      heading.textContent = line.replace(/^#{2,3}\s+/, "").trim();
-      fragment.append(heading);
-      continue;
-    }
     const bullet = line.match(/^[-*]\s+(.*)$/);
     if (bullet) {
       if (!list) {
-        list = document.createElement("ul");
-        list.className = "meeting-ul";
+        list = element("ul", "meeting-ul");
         fragment.append(list);
       }
-      const item = document.createElement("li");
-      const checkbox = bullet[1].match(/^\[([ xX])\]\s*(.*)$/);
-      if (checkbox) {
+      const item = element("li");
+      const task = bullet[1].match(/^\[([ xX])\]\s*(.*)$/);
+      if (task) {
         item.className = "meeting-check";
-        const box = document.createElement("span");
-        box.className = "meeting-box";
-        if (checkbox[1].toLowerCase() === "x") box.classList.add("checked");
-        const body = document.createElement("span");
-        appendInline(body, checkbox[2]);
+        const done = task[1] !== " ";
+        const box = element("span", `meeting-box${done ? " checked" : ""}`);
+        box.setAttribute("role", "img");
+        box.setAttribute("aria-label", done ? "Feito:" : "A fazer:");
+        const body = element("span");
+        appendInline(body, task[2]);
         item.append(box, body);
       } else {
         appendInline(item, bullet[1]);
@@ -116,337 +88,304 @@ function renderSummary(markdown) {
       continue;
     }
     list = null;
-    const paragraph = document.createElement("p");
-    paragraph.className = "meeting-p";
-    appendInline(paragraph, line);
-    fragment.append(paragraph);
+    if (!line || /^#\s/.test(line)) continue;
+    const heading = line.match(/^#{2,6}\s+(.*)$/);
+    const block = element(heading ? "h3" : "p", heading ? "meeting-h" : "meeting-p");
+    appendInline(block, heading ? heading[1] : line);
+    fragment.append(block);
   }
   return fragment;
 }
 
-export function createMeetingsController({ listEl, countEl, searchEl }) {
+// Who spoke and when, one row per turn.
+function renderTurns(turns) {
+  const list = element("ol", "meeting-turns");
+  if (!turns.length) list.append(element("li", "meeting-turn", "(transcrição vazia)"));
+  for (const turn of turns) {
+    const item = element("li", "meeting-turn");
+    item.dataset.speaker = turn.speaker;
+    const meta = element("div", "meeting-turn-meta");
+    if (turn.label) meta.append(element("span", "meeting-turn-label", turn.label));
+    const offset = formatOffset(turn.from);
+    if (offset) meta.append(element("time", "", offset));
+    item.append(meta, element("p", "meeting-turn-text", turn.text));
+    list.append(item);
+  }
+  return list;
+}
+
+export function createMeetingsController({
+  listEl,
+  countEl,
+  searchEl,
+  // Short sentences for a screen reader.
+  onAnnounce,
+}) {
+  const cards = new Map();
+  const progress = new Map();
   let all = [];
+  let generation = 0;
+  const search = createListSearch(searchEl, render, () => {
+    const found = visibleCards().length;
+    onAnnounce?.(found ? plural(found, "reunião encontrada", "reuniões encontradas") : NOTHING_FOUND);
+  });
 
-  function flash(button, label) {
-    const previous = button.textContent;
-    button.textContent = label;
-    button.classList.add("copied-flash");
-    window.setTimeout(() => {
-      button.textContent = previous;
-      button.classList.remove("copied-flash");
-    }, 1400);
-  }
+  const canSummarize = (meeting) =>
+    meeting.hasTranscript && ["done", "partial"].includes(meeting.state);
+  const isBusy = (meeting) => ["recording", "processing"].includes(meeting.state);
 
-  // "Gerar resumo" / "Refazer resumo": only for a finished meeting with a
-  // transcript. The summary comes from the main process (Ollama).
-  function canSummarize(meeting) {
-    return meeting.hasTranscript && ["done", "partial"].includes(meeting.state);
-  }
+  function createCard(meeting) {
+    const node = element("article", "meeting-card");
+    const id = `meeting-${cards.size}-${Date.now().toString(36)}`;
 
-  function errorLine(text) {
-    const message = document.createElement("p");
-    message.className = "meeting-summary-error";
-    message.setAttribute("role", "alert");
-    message.textContent = text;
-    return message;
-  }
-
-  // Runs work on one meeting from a button of its card. The answer is the
-  // meeting as it stands after it.
-  async function runOnMeeting(meeting, button, busyLabel, work) {
-    const card = button.closest(".meeting-card");
-    const idleLabel = button.textContent;
-    for (const line of card?.querySelectorAll(".meeting-summary-error") || []) line.remove();
-    button.disabled = true;
-    button.textContent = busyLabel;
-    try {
-      const updated = await work(meeting.id);
-      all = all.map((item) => (item.id === meeting.id ? { ...item, ...updated } : item));
-      applyFilter();
-    } catch (error) {
-      button.disabled = false;
-      button.textContent = idleLabel;
-      card?.querySelector(".meeting-summary")?.append(errorLine(ipcErrorMessage(error)));
+    const toggle = button({ iconName: "chevron", className: "meeting-toggle" });
+    toggle.setAttribute("aria-controls", id);
+    const title = element("span", "meeting-title");
+    title.id = `${id}-title`;
+    node.setAttribute("aria-labelledby", title.id);
+    const meta = element("span", "meeting-meta");
+    const heading = element("span", "meeting-heading");
+    heading.append(title, meta);
+    toggle.append(heading);
+    const badge = element("span", "badge");
+    const remove = button({ iconName: "trash", title: "Excluir reunião", className: "icon-button danger" });
+    remove.append(element("span", "button-label"));
+    if (meeting.at) {
+      const day = new Date(meeting.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+      remove.setAttribute("aria-label", `Excluir reunião de ${day} às ${timeLabel(meeting.at)}`);
     }
-  }
+    const head = element("div", "meeting-head");
+    head.append(toggle, badge, remove);
 
-  function generateSummary(meeting, button) {
-    return runOnMeeting(meeting, button, "Gerando resumo…",
-      (id) => window.localFlow.regenerateMeetingSummary(id));
-  }
+    const excerpt = element("p", "meeting-excerpt");
+    const working = element("div", "meeting-progress");
+    const workingText = element("span");
+    const bar = element("span", "cell-bar");
+    working.append(workingText, bar);
+    working.setAttribute("role", "status");
+    const problem = element("div", "meeting-problem");
+    const problemText = element("p");
+    problemText.setAttribute("role", "alert");
+    const retry = button({ label: "Transcrever de novo", iconName: "retry" });
+    retry.title = "Usa o áudio guardado no disco. A transcrição atual só é trocada por uma melhor.";
+    problem.append(problemText, retry);
 
-  function retryTranscription(meeting, button) {
-    return runOnMeeting(meeting, button, "Transcrevendo…",
-      (id) => window.localFlow.retryMeetingTranscription(id));
-  }
+    const body = element("div", "meeting-body");
+    body.id = id;
+    const summary = element("div", "meeting-summary");
+    const copySummary = button({ label: "Copiar resumo", iconName: "copy" });
+    const summarize = button({ label: "Gerar resumo" });
+    const tools = element("div", "meeting-tools");
+    tools.append(copySummary, summarize);
+    const transcript = element("details", "meeting-transcript");
+    const transcriptTitle = disclosure();
+    body.append(summary, tools, transcript);
+    node.append(head, excerpt, working, problem, body);
 
-  // Who spoke and when, one row per turn.
-  function renderTurns(turns) {
-    const list = document.createElement("ol");
-    list.className = "meeting-turns";
-    if (!turns.length) {
-      const empty = document.createElement("li");
-      empty.className = "meeting-turn";
-      empty.textContent = "(transcrição vazia)";
-      list.append(empty);
-      return list;
+    let current = null;
+    let open = false;
+    let running = null;
+    let actionError = "";
+    let transcriptLoaded = false;
+    let transcriptRequest = 0;
+
+    function setOpen(next) {
+      open = next;
+      toggle.setAttribute("aria-expanded", String(open));
+      node.classList.toggle("is-open", open);
+      body.hidden = !open;
+      excerpt.hidden = open || !excerpt.textContent;
     }
-    for (const turn of turns) {
-      const item = document.createElement("li");
-      item.className = "meeting-turn";
-      item.dataset.speaker = turn.speaker;
-      const meta = document.createElement("div");
-      meta.className = "meeting-turn-meta";
-      if (turn.label) {
-        const label = document.createElement("span");
-        label.className = "meeting-turn-label";
-        label.textContent = turn.label;
-        meta.append(label);
+
+    // Runs work on this meeting from one of its buttons. The answer is the
+    // meeting as it stands after it.
+    async function run(label, work) {
+      if (running) return;
+      running = label;
+      actionError = "";
+      card.update(current);
+      let updated = null;
+      try {
+        updated = await work(current.id);
+      } catch (error) {
+        actionError = ipcErrorMessage(error);
       }
-      const offset = formatOffset(turn.from);
-      if (offset) {
-        const time = document.createElement("time");
-        time.textContent = offset;
-        meta.append(time);
-      }
-      const text = document.createElement("p");
-      text.className = "meeting-turn-text";
-      text.textContent = turn.text;
-      item.append(meta, text);
-      list.append(item);
+      running = null;
+      progress.delete(current.id);
+      if (updated) all = all.map((item) => (item.id === current.id ? { ...item, ...updated } : item));
+      render();
+      card.update(all.find((item) => item.id === current.id) || current);
     }
-    return list;
-  }
 
-  function buildCard(meeting) {
-    const card = document.createElement("article");
-    card.className = "meeting-card";
-
-    const head = document.createElement("div");
-    head.className = "meeting-head";
-    const info = document.createElement("div");
-    const date = document.createElement("p");
-    date.className = "meeting-date";
-    date.textContent = formatDate(meeting.at);
-    const meta = document.createElement("p");
-    meta.className = "meeting-meta";
-    const bits = [formatDuration(meeting.durationSeconds)];
-    if (Number.isFinite(meeting.turns) && meeting.turns > 0) {
-      bits.push(`${meeting.turns} fala${meeting.turns > 1 ? "s" : ""}`);
-    }
-    bits.push(
-      meeting.state === "recording"
-        ? "gravando"
-        : meeting.state === "processing"
-          ? "processando"
-          : meeting.state === "failed"
-            ? "processamento falhou"
-            : meeting.state === "partial"
-              ? "transcrição parcial"
-            : meeting.hasSummary
-              ? "com resumo"
-              : meeting.hasTranscript
-                ? null
-                : "sem transcrição",
-    );
-    if (PROFILE_LABELS[meeting.profile]) bits.push(PROFILE_LABELS[meeting.profile]);
-    if (meeting.failureCount > 0) {
-      bits.push(meeting.failureCount > 1
-        ? `${meeting.failureCount} trechos indisponíveis`
-        : "1 trecho indisponível");
-    }
-    if (meeting.interrupted) {
-      bits.push(meeting.state === "done" ? "recuperada" : "interrompida");
-    }
-    meta.textContent = bits.filter(Boolean).join(" · ");
-    info.append(date, meta);
-
-    const actions = document.createElement("div");
-    actions.className = "meeting-actions";
-    if (meeting.hasSummary) {
-      const copySummary = document.createElement("button");
-      copySummary.type = "button";
-      copySummary.className = "button secondary tiny";
-      copySummary.textContent = "Copiar resumo";
-      copySummary.addEventListener("click", async () => {
-        await window.localFlow.copyText(meeting.summary);
-        flash(copySummary, "Copiado!");
-      });
-      actions.append(copySummary);
-      if (canSummarize(meeting)) {
-        const redo = document.createElement("button");
-        redo.type = "button";
-        redo.className = "button ghost tiny";
-        redo.textContent = "Refazer resumo";
-        redo.title = "Gerar o resumo de novo com o modelo atual";
-        redo.addEventListener("click", () => generateSummary(meeting, redo));
-        actions.append(redo);
-      }
-    }
-    if (meeting.canRetryTranscription) {
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "button secondary tiny";
-      retry.textContent = "Transcrever de novo";
-      retry.title = "Usa o áudio guardado no disco. A transcrição atual só é trocada por uma melhor.";
-      retry.addEventListener("click", () => retryTranscription(meeting, retry));
-      actions.append(retry);
-    }
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "meeting-icon-btn";
-    remove.setAttribute("aria-label", "Excluir reunião");
-    if (meeting.state === "recording" || meeting.state === "processing") {
-      remove.disabled = true;
-      remove.title = "Aguarde a reunião terminar antes de excluí-la";
-    }
-    remove.append(
-      svgIcon(["M5 7h14", "M9 7V5h6v2", "M7 7l1 12h8l1-12"]),
-    );
-    let removeArmed = false;
-    let removeTimer;
-    remove.addEventListener("click", async () => {
-      if (!removeArmed) {
-        removeArmed = true;
-        remove.textContent = "Confirmar?";
-        remove.classList.add("confirming");
-        remove.setAttribute("aria-label", "Confirmar exclusão da reunião");
-        removeTimer = window.setTimeout(() => {
-          removeArmed = false;
-          remove.replaceChildren(
-            svgIcon(["M5 7h14", "M9 7V5h6v2", "M7 7l1 12h8l1-12"]),
-          );
-          remove.classList.remove("confirming");
-          remove.setAttribute("aria-label", "Excluir reunião");
-        }, 4000);
+    async function loadTranscript() {
+      if (!transcript.open || transcriptLoaded) return;
+      transcriptLoaded = true;
+      const request = ++transcriptRequest;
+      let full;
+      try {
+        full = await window.localFlow.getMeeting(current.id);
+        if (request !== transcriptRequest) return;
+      } catch (error) {
+        if (request !== transcriptRequest) return;
+        // Left unloaded, so opening it again tries once more.
+        transcriptLoaded = false;
+        syncChildren(transcript, [transcriptTitle.node, element("p", "field-note", ipcErrorMessage(error))]);
+        transcript.lastElementChild.dataset.tone = "error";
         return;
       }
-      window.clearTimeout(removeTimer);
-      remove.disabled = true;
-      try {
-        all = await window.localFlow.removeMeeting(meeting.id);
-        applyFilter();
-      } catch {
-        remove.disabled = false;
-        removeArmed = false;
-        remove.textContent = "Falha ao excluir";
-        remove.setAttribute("aria-label", "Falha ao excluir reunião. Tente novamente");
-      }
-    });
-    actions.append(remove);
-    head.append(info, actions);
-    card.append(head);
-
-    const summary = document.createElement("div");
-    summary.className = "meeting-summary";
-    if (meeting.summary && meeting.summary.trim()) {
-      summary.append(renderSummary(meeting.summary));
-    } else {
-      const note = document.createElement("p");
-      note.className = "meeting-empty-summary";
-      note.textContent = meeting.state === "recording"
-        ? "Gravando reunião…"
-        : meeting.state === "processing"
-          ? "Processando transcrição e resumo…"
-          : meeting.hasTranscript
-            ? "Sem resumo"
-            : meeting.interrupted
-              ? "A gravação foi interrompida. O áudio foi preservado no disco."
-              : "Transcrição indisponível. O áudio da reunião foi salvo no disco.";
-      // "Sem resumo" on the left, "Gerar resumo" on the right of the same line.
-      const row = document.createElement("div");
-      row.className = "meeting-summary-row";
-      row.append(note);
-      if (canSummarize(meeting)) {
-        const generate = document.createElement("button");
-        generate.type = "button";
-        generate.className = "button secondary tiny";
-        generate.textContent = "Gerar resumo";
-        generate.addEventListener("click", () => generateSummary(meeting, generate));
-        row.append(generate);
-      }
-      summary.append(row);
+      const copyTranscript = button({ label: "Copiar transcrição", iconName: "copy" });
+      wireCopy(copyTranscript, () => full.transcript);
+      syncChildren(transcript, [transcriptTitle.node, copyTranscript, renderTurns(transcriptTurns(full))]);
     }
-    // Why it ended without a summary, or why part of it is missing.
-    if (meeting.summaryError || meeting.error) {
-      summary.append(errorLine(meeting.error || meeting.summaryError));
-    }
-    card.append(summary);
 
-    if (meeting.hasTranscript) {
-      const details = document.createElement("details");
-      details.className = "meeting-transcript";
-      const toggle = document.createElement("summary");
-      toggle.textContent = Number.isFinite(meeting.turns) && meeting.turns > 0
-        ? `Ver transcrição (${meeting.turns} fala${meeting.turns > 1 ? "s" : ""})`
-        : "Ver transcrição";
-      details.append(toggle);
-      let loaded = false;
-      details.addEventListener("toggle", async () => {
-        if (!details.open || loaded) return;
-        loaded = true;
-        let full;
-        try {
-          full = await window.localFlow.getMeeting(meeting.id);
-        } catch (error) {
-          // Left unloaded, so opening it again tries once more.
-          loaded = false;
-          details.querySelector(".meeting-summary-error")?.remove();
-          details.append(errorLine(ipcErrorMessage(error)));
-          return;
+    function describe(next) {
+      const failures = next.failureCount > 0 &&
+        plural(next.failureCount, "trecho indisponível", "trechos indisponíveis");
+      return [
+        next.at && `${dayLabel(next.at)}, ${timeLabel(next.at)}`,
+        next.state !== "recording" && formatLength(next.durationSeconds),
+        next.turns > 0 && plural(next.turns, "fala", "falas"),
+        PROFILE_NAMES[next.profile],
+        failures,
+        next.interrupted && (next.state === "done" ? "recuperada" : "interrompida"),
+      ].filter(Boolean).join(" · ");
+    }
+
+    function emptySummary(next) {
+      if (next.state === "recording") return "O resumo aparece aqui quando a reunião terminar.";
+      if (next.state === "processing") return "O resumo aparece aqui em seguida.";
+      if (next.hasTranscript) return "Esta reunião ainda não tem resumo.";
+      return next.interrupted
+        ? "A gravação foi interrompida. O áudio foi preservado no disco."
+        : "Transcrição indisponível. O áudio da reunião foi salvo no disco.";
+    }
+
+    const card = {
+      node,
+      toggle,
+      update(next) {
+        const before = current;
+        current = next;
+        node.dataset.state = next.state;
+        setText(title, meetingTitle(next));
+        setText(meta, describe(next));
+        badge.hidden = !BADGES[next.state];
+        badge.textContent = BADGES[next.state] || "";
+        remove.disabled = isBusy(next) || Boolean(running);
+        remove.title = isBusy(next) ? "Aguarde a reunião terminar antes de excluí-la" : "Excluir reunião";
+
+        const step = progress.get(next.id);
+        const working_ = running || next.state === "processing";
+        working.hidden = !working_;
+        if (working_) {
+          setText(workingText, step ? progressText(step) : running || "Transcrevendo e resumindo…");
+          bar.classList.toggle("is-indeterminate", !(step?.parts > 1));
+          bar.style.setProperty("--value", String(step?.parts > 1 ? step.part / step.parts : 0));
         }
-        details.querySelector(".meeting-summary-error")?.remove();
-        const text = renderTurns(transcriptTurns(full));
-        const copyTranscript = document.createElement("button");
-        copyTranscript.type = "button";
-        copyTranscript.className = "button secondary tiny";
-        copyTranscript.textContent = "Copiar transcrição";
-        copyTranscript.addEventListener("click", async () => {
-          await window.localFlow.copyText(full.transcript || "");
-          flash(copyTranscript, "Copiado!");
-        });
-        details.append(text, copyTranscript);
-      });
-      card.append(details);
-    }
 
+        const trouble = actionError || next.error || next.summaryError || "";
+        problem.hidden = Boolean(working_) || (!trouble && !next.canRetryTranscription);
+        setText(problemText, trouble);
+        problemText.hidden = !trouble;
+        retry.hidden = !next.canRetryTranscription;
+
+        const hasSummary = Boolean(next.summary?.trim());
+        if (!before || before.summary !== next.summary || before.state !== next.state) {
+          summary.replaceChildren(hasSummary
+            ? renderSummary(next.summary)
+            : element("p", "meeting-empty-summary", emptySummary(next)));
+        }
+        setText(excerpt, hasSummary ? summaryExcerpt(next.summary) : isBusy(next) || trouble ? "" : emptySummary(next));
+        copySummary.hidden = !hasSummary;
+        summarize.hidden = !canSummarize(next);
+        // Not disabled: the focus stays on it while the summary is made.
+        summarize.setAttribute("aria-disabled", String(Boolean(running)));
+        summarize.querySelector(".button-label").textContent = hasSummary ? "Refazer resumo" : "Gerar resumo";
+        summarize.title = hasSummary ? "Gerar o resumo de novo com o modelo atual" : "";
+        tools.hidden = copySummary.hidden && summarize.hidden;
+
+        transcript.hidden = !next.hasTranscript;
+        transcriptTitle.label.textContent = next.turns > 0
+          ? `Transcrição (${plural(next.turns, "fala", "falas")})`
+          : "Transcrição";
+        // Transcribed again: what is on screen is the old one.
+        if (before && (before.turns !== next.turns || before.state !== next.state)) {
+          transcriptLoaded = false;
+          syncChildren(transcript, [transcriptTitle.node]);
+          loadTranscript();
+        }
+        setOpen(open);
+      },
+    };
+
+    transcript.append(transcriptTitle.node);
+    transcript.addEventListener("toggle", loadTranscript);
+    toggle.addEventListener("click", () => setOpen(!open));
+    excerpt.addEventListener("click", () => setOpen(true));
+    wireCopy(copySummary, () => current.summary);
+    summarize.addEventListener("click", () =>
+      run("Gerando o resumo…", (meetingId) => window.localFlow.regenerateMeetingSummary(meetingId)));
+    retry.addEventListener("click", () => {
+      run("Transcrevendo de novo…", (meetingId) => window.localFlow.retryMeetingTranscription(meetingId));
+      // The progress took the place of this button.
+      toggle.focus();
+    });
+    wireConfirm(remove, "Excluir reunião?", async () => {
+      const visible = visibleCards();
+      const place = visible.indexOf(card);
+      const left = await window.localFlow.removeMeeting(current.id);
+      generation += 1;
+      all = left;
+      render();
+      (visible[place + 1] || visible[place - 1])?.toggle.focus();
+      if (visible.length === 1) searchEl.focus();
+    });
+    card.update(meeting);
     return card;
   }
 
-  function render(items) {
-    countEl.textContent = String(items.length);
-    listEl.replaceChildren();
-    if (!items.length) {
-      const empty = document.createElement("p");
-      empty.className = "history-empty";
-      empty.textContent = all.length
-        ? "Nenhuma reunião encontrada."
-        : "Nenhuma reunião gravada ainda. Use Iniciar gravação acima.";
-      listEl.append(empty);
-      return;
-    }
-    for (const meeting of items) listEl.append(buildCard(meeting));
+  const visibleCards = () =>
+    all.map((meeting) => cards.get(meeting.id)).filter((card) => card && listEl.contains(card.node));
+
+  function render() {
+    const shown = all.filter((meeting) => search.matches([
+      meeting.summary,
+      meetingTitle(meeting),
+      meeting.at && `${dayLabel(meeting.at)} ${new Date(meeting.at).toLocaleDateString("pt-BR")}`,
+    ]));
+    countEl.textContent = search.active ? `${shown.length} de ${all.length}` : String(all.length);
+    const kept = new Set(all.map((meeting) => meeting.id));
+    for (const id of [...cards.keys()]) if (!kept.has(id)) cards.delete(id);
+    syncChildren(listEl, shown.length
+      ? shown.map((meeting) => {
+          const card = cards.get(meeting.id);
+          if (card) card.update(meeting);
+          else cards.set(meeting.id, createCard(meeting));
+          return cards.get(meeting.id).node;
+        })
+      : [all.length
+          ? emptyNote(NOTHING_FOUND)
+          : emptyNote("Nenhuma reunião gravada ainda",
+              "Grave uma para ter o que cada lado falou, com horário, e um resumo. Nada sai deste computador.")]);
+    search.mark(visibleCards().flatMap(({ node }) =>
+      [...node.querySelectorAll(".meeting-title, .meeting-excerpt, .meeting-p, .meeting-ul li")]));
   }
 
-  function applyFilter() {
-    const query = (searchEl?.value || "").trim().toLowerCase();
-    const items = query
-      ? all.filter(
-          (meeting) =>
-            (meeting.summary || "").toLowerCase().includes(query) ||
-            formatDate(meeting.at).toLowerCase().includes(query),
-        )
-      : all;
-    render(items);
-  }
-
-  async function refresh() {
-    const items = await window.localFlow.getMeetings();
-    all = Array.isArray(items) ? items : [];
-    applyFilter();
-  }
-
-  searchEl?.addEventListener("input", applyFilter);
-
-  return { refresh };
+  return {
+    async refresh() {
+      const request = ++generation;
+      const items = await window.localFlow.getMeetings();
+      if (request !== generation) return;
+      all = Array.isArray(items) ? items : [];
+      for (const meeting of all) if (meeting.state !== "processing") progress.delete(meeting.id);
+      render();
+    },
+    // { id, stage, part, parts } of the meeting being worked on.
+    showProgress(update) {
+      const meeting = all.find((item) => item.id === update?.id);
+      if (!meeting) return;
+      progress.set(update.id, update);
+      cards.get(update.id)?.update(meeting);
+    },
+  };
 }

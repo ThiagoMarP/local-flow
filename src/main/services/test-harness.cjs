@@ -1,6 +1,27 @@
 const { mkdir, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 
+// Runs in the dashboard: opens a page and, inside of it, the tab that holds the
+// element asked for. The settings cannot be used until they have been read.
+const SHOW_IN_PAGE = `async (page, selector, block = "center") => {
+  document.querySelector(\`.nav-item[data-page="\${page}"]\`)?.click();
+  if (!selector) return;
+  let target = null;
+  for (let wait = 0; wait < 100 && (!target || target.closest("[inert]")); wait += 1) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, 50));
+    target = document.querySelector(selector);
+  }
+  const panel = target?.closest('[role="tabpanel"]');
+  if (panel) document.querySelector(\`[role="tab"][data-section="\${panel.id}"]\`)?.click();
+  target?.scrollIntoView({ block });
+}`;
+
+function showInPage(window, ...args) {
+  return window.webContents.executeJavaScript(
+    `(${SHOW_IN_PAGE})(${args.map((value) => JSON.stringify(value)).join(", ")})`,
+  );
+}
+
 class TestHarness {
   constructor({
     app,
@@ -26,14 +47,11 @@ class TestHarness {
       await mkdir(path.dirname(target), { recursive: true });
       window.showInactive();
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      // "page" or "page#sectionId": opens a dashboard page, optionally
-      // scrolled to one section.
+      // "page" or "page#elementId": opens a dashboard page, optionally on the
+      // tab and at the place of one element.
       if (process.env.LOCAL_FLOW_CAPTURE_PAGE) {
-        const [page, section = ""] = process.env.LOCAL_FLOW_CAPTURE_PAGE.split("#");
-        await window.webContents.executeJavaScript(
-          `document.querySelector('.nav-item[data-page="${page.replace(/[^a-z]/g, "")}"]')?.click();` +
-            `document.getElementById("${section.replace(/[^A-Za-z]/g, "")}")?.scrollIntoView({ block: "start" });`,
-        );
+        const [page, section] = process.env.LOCAL_FLOW_CAPTURE_PAGE.split("#");
+        await showInPage(window, page, section ? `#${section}` : "", "start");
         await new Promise((resolve) => setTimeout(resolve, 400));
       }
       // Clicks one element (CSS selector) before the capture, to check an
@@ -45,21 +63,18 @@ class TestHarness {
         await new Promise((resolve) => setTimeout(resolve, 600));
       }
       if (process.env.LOCAL_FLOW_SETTINGS_PREVIEW === "1") {
-        await window.webContents.executeJavaScript(
-          "new Promise((resolve) => { const tick = () => { if (document.querySelector('#revisionModeTrigger')) resolve(); else setTimeout(tick, 50); }; tick(); }).then(() => { document.querySelector('[data-page=\"settings\"].nav-item')?.click(); document.querySelector('#revisionModeTrigger')?.scrollIntoView({block:'center'}); })",
-        );
+        await showInPage(window, "settings", "#revisionModeTrigger");
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       if (process.env.LOCAL_FLOW_REVISION_MENU_PREVIEW === "1") {
+        await showInPage(window, "settings", "#revisionModeTrigger");
         await window.webContents.executeJavaScript(
           "document.querySelector('#revisionModeTrigger')?.click()",
         );
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
       if (process.env.LOCAL_FLOW_SHORTCUT_MENU_PREVIEW === "1") {
-        await window.webContents.executeJavaScript(
-          "document.querySelector('#shortcutSelectTrigger')?.scrollIntoView({block:'center'})",
-        );
+        await showInPage(window, "settings", "#shortcutSelectTrigger");
         await new Promise((resolve) => setTimeout(resolve, 200));
         await window.webContents.executeJavaScript(
           "document.querySelector('#shortcutSelectTrigger')?.click()",
@@ -67,9 +82,7 @@ class TestHarness {
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
       if (process.env.LOCAL_FLOW_PERSONALIZATION_PREVIEW === "1") {
-        await window.webContents.executeJavaScript(
-          "document.querySelector('.personalization-panel')?.scrollIntoView({block:'start'})",
-        );
+        await showInPage(window, "settings", "#settingsPersonalization", "start");
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       // "selector=text": types into one field before the capture (e.g. the
@@ -222,13 +235,21 @@ class TestHarness {
       await new Promise((resolve) => setTimeout(resolve, 1600));
       const result = await window.webContents.executeJavaScript(`
         (async () => {
-          document.querySelector('[data-page="settings"].nav-item').click();
+          const show = ${SHOW_IN_PAGE};
+          const before = await window.localFlow.getSettings();
+          await show("settings", "#revisionModeTrigger");
           document.querySelector('#revisionModeTrigger').click();
           document.querySelector('#revisionModeSelectOption1').click();
+          await show("settings", "#shortcutSelectTrigger");
           document.querySelector('#shortcutSelectTrigger').click();
           document.querySelector('#shortcutSelectOption1').click();
-          await new Promise((resolve) => setTimeout(resolve, 700));
-          const saved = await window.localFlow.getSettings();
+          // Both choices are saved a moment later, which a busy machine stretches.
+          let saved = before;
+          for (let tries = 0; tries < 50; tries += 1) {
+            if (saved.revisionMode !== before.revisionMode && saved.shortcut !== before.shortcut) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            saved = await window.localFlow.getSettings();
+          }
           return {
             mode: saved.revisionMode,
             shortcut: saved.shortcut,
@@ -244,8 +265,9 @@ class TestHarness {
     }
     if (process.env.LOCAL_FLOW_OPEN_REVISION_SETTINGS === "1") {
       await new Promise((resolve) => setTimeout(resolve, 700));
+      await showInPage(window, "settings", "#revisionModeTrigger");
       await window.webContents.executeJavaScript(
-        "document.querySelector('[data-page=\"settings\"].nav-item')?.click(); document.querySelector('#revisionModeTrigger')?.scrollIntoView({block:'center'}); document.querySelector('#revisionModeTrigger')?.click()",
+        "document.querySelector('#revisionModeTrigger')?.click()",
       );
       window.show();
       return;

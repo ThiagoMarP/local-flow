@@ -60,7 +60,10 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
     "vocabularyInput", "revisionEnabledInput", "ruleTestInput", "autoPasteInput", "restoreClipboardInput",
     "soundCuesInput", "launchAtLoginInput", "startMinimizedInput",
   ]) elements[name] = make("input", name);
-  for (const name of ["replacementRulesTable", "snippetRulesTable", "ruleTestOutput", "settingsSaveStatus", "ollamaStatus"]) {
+  for (const name of [
+    "replacementRulesTable", "snippetRulesTable", "ruleTestOutput", "settingsSaveStatus", "ollamaStatus",
+    "revisionModeHint",
+  ]) {
     elements[name] = make("div", name);
   }
   elements.ollamaStatus.append(document.createElement("span"), document.createElement("span"));
@@ -88,7 +91,12 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
       return { ollama: api.ollama };
     },
   };
-  const controller = createSettingsController({ ...elements, onSettingsSaved: (value) => saved.push(value) });
+  const said = [];
+  const controller = createSettingsController({
+    ...elements,
+    onSettingsSaved: (value) => saved.push(value),
+    onAnnounce: (text) => said.push(text),
+  });
   if (profiles) controller.applyProfileAvailability(profiles);
   await controller.initialize({ ...stored }, revision);
   const change = (node, value) => {
@@ -104,7 +112,7 @@ async function setup(t, { settings = {}, devices = [MIC], revision = ONLINE, pro
     await settle();
   };
   return {
-    ...dom, ...elements, api, change, controller, flush, patches, saved, stored, type,
+    ...dom, ...elements, api, change, controller, flush, patches, said, saved, stored, type,
     plug: async (list) => {
       connected = list;
       mediaDevices.dispatchEvent(new dom.Event("devicechange"));
@@ -196,6 +204,39 @@ test("Verificar de novo só aparece offline e refaz a consulta", async (t) => {
   assert.equal(retry.hidden, true);
 });
 
+test("com o Ollama fechado, só reclama se o tratamento escolhido usa a IA", async (t) => {
+  const { retry, revisionModeSelect, ollamaStatus, change } = await setup(t, {
+    settings: { revisionMode: "literal" },
+    revision: OFFLINE,
+  });
+  assert.equal(ollamaStatus.hidden, true);
+  change(revisionModeSelect, "clean");
+  assert.equal(ollamaStatus.hidden, false);
+  assert.equal(retry.hidden, false);
+  assert.match(ollamaStatus.textContent, /O Ollama não respondeu/);
+  change(revisionModeSelect, "fast");
+  assert.equal(ollamaStatus.hidden, true);
+});
+
+test("o sinal do Ollama é verde só quando ele responde e vai ser usado", async (t) => {
+  const { api, controller, revisionEnabledInput, revisionModeSelect, ollamaStatus, change } = await setup(t);
+  const isReady = () => !ollamaStatus.hidden && ollamaStatus.classList.contains("is-ready");
+  assert.equal(isReady(), true);
+  change(revisionModeSelect, "fast");
+  assert.equal(isReady(), false);
+  change(revisionModeSelect, "clean");
+  assert.equal(isReady(), true);
+  revisionEnabledInput.checked = false;
+  change(revisionEnabledInput);
+  assert.equal(isReady(), false);
+  revisionEnabledInput.checked = true;
+  change(revisionEnabledInput);
+  api.ollama = OFFLINE;
+  await controller.refreshOllama();
+  assert.equal(isReady(), false);
+  assert.equal(ollamaStatus.classList.contains("error"), true);
+});
+
 test("refreshOllama mantém a escolha ainda não salva e marca o que falta baixar", async (t) => {
   const { controller, api, revisionModelSelect } = await setup(t);
   revisionModelSelect.value = "llama3:latest";
@@ -248,6 +289,21 @@ test("salvar que falha mantém o que foi digitado, e a próxima mudança tenta d
   assert.deepEqual(stored.vocabulary, ["Vercel", "Stripe"]);
 });
 
+test("quem ouve a tela sabe do erro na hora e de um Salvo só no fim", async (t) => {
+  const { api, vocabularyInput, type, flush, said } = await setup(t);
+  for (const text of ["V", "Ver", "Vercel"]) {
+    type(vocabularyInput, text);
+    await flush();
+  }
+  assert.deepEqual(said, []);
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(said, ["Salvo"]);
+  api.fail = () => "disco cheio";
+  type(vocabularyInput, "Vercel, Stripe");
+  await flush();
+  assert.deepEqual(said, ["Salvo", "Não foi salvo. disco cheio"]);
+});
+
 test("o status só diz Salvo quando a fila acaba", async (t) => {
   const { api, shortcutSelect, meetingShortcutSelect, change, settingsSaveStatus } = await setup(t);
   api.gate = deferred();
@@ -292,4 +348,16 @@ test("regra criada pelo Histórico não apaga linhas pela metade e volta atrás 
   api.fail = () => "disco cheio";
   await assert.rejects(controller.addReplacementRule("tb", "também"), /Não foi possível salvar a regra/);
   assert.equal(replacementRulesTable.querySelectorAll(".rule-row").length, 2);
+});
+
+test("cada modo de revisão explica o que faz", async (t) => {
+  const { revisionModeSelect, revisionModeHint, change, flush } = await setup(t);
+  const seen = new Set();
+  for (const mode of ["clean", "literal", "fast"]) {
+    change(revisionModeSelect, mode);
+    await flush();
+    assert.ok(revisionModeHint.textContent.length > 20, mode);
+    seen.add(revisionModeHint.textContent);
+  }
+  assert.equal(seen.size, 3);
 });

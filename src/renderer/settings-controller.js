@@ -1,9 +1,32 @@
+import { setText } from "./dom.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 import { createSelectPickers } from "./select-picker.js";
 import { appendReplacementRule } from "./replacement-rule.js";
 import { createRuleTable } from "./rule-table.js";
 
 const NOT_INSTALLED = "não baixado";
+// While someone types, every pause saves. One "Salvo" out loud is enough.
+const SAVED_NEWS_MS = 1500;
+
+// Under "Tratamento do texto": what the chosen mode does with the speech.
+const MODE_HINTS = {
+  literal: "Cola a transcrição como ela saiu, só com as suas substituições.",
+  fast: "Arruma autocorreções, listas e repetições na hora, sem IA.",
+  light: "Mudanças mínimas: pontuação e hesitações. Chama a IA só quando precisa.",
+  clean: "A IA corrige a pontuação e tira hesitações e repetições.",
+  smart: "A IA reorganiza a fala para o texto ficar claro e fluido.",
+  prompt: "A IA transforma a fala em um pedido curto e direto para outra IA.",
+};
+
+// Beside each mode on the open list. The chosen one has the hint above.
+const MODE_NEEDS = {
+  literal: "sem IA",
+  fast: "sem IA",
+  light: "IA se precisar",
+  clean: "com IA",
+  smart: "com IA",
+  prompt: "com IA",
+};
 
 function deepFreeze(value) {
   if (value && typeof value === "object") {
@@ -38,6 +61,7 @@ export function createSettingsController({
   maxDurationSelect,
   revisionEnabledInput,
   revisionModeSelect,
+  revisionModeHint,
   revisionModelSelect,
   writingProfileSelect,
   replacementRulesTable,
@@ -49,12 +73,12 @@ export function createSettingsController({
   soundCuesInput,
   launchAtLoginInput,
   startMinimizedInput,
-  shortcutKey,
-  shortcutStatus,
   settingsSaveStatus,
   ollamaStatus,
   // Called with the public settings after each successful save.
   onSettingsSaved,
+  // Short sentences for a screen reader.
+  onAnnounce,
 }) {
   const controls = [
     profileSelect,
@@ -84,6 +108,7 @@ export function createSettingsController({
   let pendingSaves = 0;
   let formFailure = "";
   let shortcutFailure = "";
+  let savedNewsTimer;
   let voiceProfiles = null;
   let microphoneRequest = 0;
   let ollamaCheck = null;
@@ -139,7 +164,7 @@ export function createSettingsController({
     sourceLabel: "Frase falada",
     targetLabel: "Texto inserido",
     sourcePlaceholder: "minha assinatura",
-    targetPlaceholder: "Atenciosamente, Thiago",
+    targetPlaceholder: "Atenciosamente, seu nome",
     addLabel: "Adicionar snippet",
     multilineTarget: true,
     maxRows: 50,
@@ -246,7 +271,11 @@ export function createSettingsController({
     meetingProfileSelect.value = settings.meetingProfile;
     maxDurationSelect.value = String(settings.maxRecordingSeconds);
     revisionModeSelect.replaceChildren(
-      ...settings.allowedRevisionModes.map((item) => buildOption(item.value, item.label)),
+      ...settings.allowedRevisionModes.map((item) => {
+        const option = buildOption(item.value, item.label);
+        option.dataset.detail = MODE_NEEDS[item.value] || "";
+        return option;
+      }),
     );
     revisionModeSelect.value = settings.revisionMode;
     revisionEnabledInput.checked = settings.revisionEnabled !== false;
@@ -292,26 +321,23 @@ export function createSettingsController({
 
   function syncRevisionControls() {
     const enabled = revisionEnabledInput.checked;
-    const quick = revisionModeSelect.value === "fast";
-    const offline = enabled && !quick && !revisionAvailable;
+    // These never call the model: it does not matter whether Ollama is open.
+    const withoutModel = ["literal", "fast"].includes(revisionModeSelect.value);
+    const needsModel = enabled && !withoutModel;
+    const offline = needsModel && !revisionAvailable;
+    revisionModeHint.textContent = MODE_HINTS[revisionModeSelect.value] || "";
     revisionModeSelect.disabled = !enabled;
-    revisionModelSelect.disabled =
-      !enabled ||
-      !revisionAvailable ||
-      ["literal", "fast"].includes(revisionModeSelect.value);
+    revisionModelSelect.disabled = !enabled || withoutModel || !revisionAvailable;
     revisionEnabledInput.closest(".settings-group")?.classList.toggle("is-off", !enabled);
-    ollamaStatus.classList.toggle("error", offline);
-    const text = !enabled
-      ? "Desligada · o texto é colado como foi transcrito"
-      : quick
-        ? "Limpeza rápida · sem chamada ao modelo"
-        : revisionAvailable
-          ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
-          : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
-    // A live region repeats itself when rewritten, even with the same text.
-    if (ollamaText.textContent !== text) ollamaText.textContent = text;
+    const text = revisionAvailable
+      ? `Ollama local · ${revisionModelCount} ${revisionModelCount === 1 ? "modelo" : "modelos"}`
+      : "O Ollama não respondeu. Abra o Ollama para usar os modos com IA; até lá, o texto fica como foi transcrito.";
+    setText(ollamaText, text);
     selectPickers.sync();
     const loseFocus = !offline && document.activeElement === ollamaRetry;
+    ollamaStatus.hidden = !needsModel;
+    ollamaStatus.classList.toggle("is-ready", revisionAvailable);
+    ollamaStatus.classList.toggle("error", offline);
     ollamaRetry.hidden = !offline;
     if (loseFocus) {
       selectPickers.focus(revisionModelSelect.disabled ? revisionModeSelect : revisionModelSelect);
@@ -397,9 +423,10 @@ export function createSettingsController({
 
   function showSaveStatus(state, text) {
     settingsSaveStatus.dataset.state = state;
-    settingsSaveStatus.className =
-      `settings-save-status${state === "saved" ? "" : ` ${state}`}`;
     settingsSaveStatus.textContent = text;
+    window.clearTimeout(savedNewsTimer);
+    if (state === "error") onAnnounce?.(text);
+    if (state === "saved") savedNewsTimer = window.setTimeout(() => onAnnounce?.(text), SAVED_NEWS_MS);
   }
 
   // Saves run one at a time, in order. Resolves to the saved settings, or to

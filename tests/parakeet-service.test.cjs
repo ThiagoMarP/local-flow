@@ -76,7 +76,7 @@ test("informa quando o modelo ainda não foi baixado", async () => {
         modelsDir: dir,
         wavBuffer: oneSecondWav(),
       }),
-      { code: "MODEL_NOT_INSTALLED" },
+      { code: "MODEL_NOT_INSTALLED", message: /^O modelo Parakeet v3 ainda não foi baixado\. Baixe-o em Modelos / },
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

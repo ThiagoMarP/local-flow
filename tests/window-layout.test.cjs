@@ -457,3 +457,52 @@ test("normaliza o cadeado da gravação como booleano estrito", () => {
   assert.equal(normalizeUiState({ state: "recording", locked: "sim" }).locked, false);
   assert.equal(normalizeUiState({ state: "recording" }).locked, false);
 });
+
+// A página continua achando que está visível (backgroundThrottling desligado):
+// quem conta que ninguém a vê, para o fundo parar de se mover, é a janela.
+test("o painel é avisado quando ninguém pode vê-lo", () => {
+  const { EventEmitter } = require("node:events");
+  const sent = [];
+  class FakeWindow extends EventEmitter {
+    constructor(options) {
+      super();
+      this.options = options;
+      this.visible = Boolean(options.show);
+      this.minimized = false;
+      this.webContents = Object.assign(new EventEmitter(), {
+        setWindowOpenHandler() {},
+        send: (channel, state) => sent.push([channel, state.visible]),
+      });
+    }
+    removeMenu() {}
+    loadFile() {}
+    isDestroyed() { return false; }
+    isVisible() { return this.visible; }
+    isMinimized() { return this.minimized; }
+    hide() { this.visible = false; this.emit("hide"); }
+  }
+  const manager = new WindowManager({
+    projectRoot: "C:/app", BrowserWindowClass: FakeWindow, displayScreen: {}, persistentWindowRun: true,
+  });
+  manager.createDashboard();
+  const window = manager.dashboardWindow;
+  window.webContents.emit("did-finish-load");
+  window.minimized = true;
+  window.emit("minimize");
+  window.minimized = false;
+  window.emit("restore");
+  // Fechar só esconde: o aplicativo continua na bandeja.
+  let prevented = false;
+  window.emit("close", { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  window.visible = true;
+  window.emit("show");
+  assert.deepEqual(sent, [
+    ["window:state", true], ["window:state", false], ["window:state", true], ["window:state", false], ["window:state", true],
+  ]);
+  // O que vem depois do "minimizado" na abertura automática também é dito.
+  const hidden = new WindowManager({ projectRoot: "C:/app", BrowserWindowClass: FakeWindow, displayScreen: {}, shouldStartHidden: true });
+  hidden.createDashboard();
+  hidden.dashboardWindow.webContents.emit("did-finish-load");
+  assert.deepEqual(sent.at(-1), ["window:state", false]);
+});

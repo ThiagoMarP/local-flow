@@ -6,7 +6,8 @@
 // call prepare() before the gesture is known, so the stream opens during the
 // hold threshold instead of after it. What the microphone hears in the
 // meantime is kept as a short pre-roll and handed to start(). A prepared
-// stream nobody starts is closed by release() or after PREPARED_TTL_MS.
+// stream nobody starts is closed by release() or after PREPARED_TTL_MS, and
+// onUnused() tells.
 const PREROLL_MS = 500;
 const PREPARED_TTL_MS = 2500;
 // The worklet answers a flush within a few milliseconds. If the audio thread is
@@ -42,6 +43,7 @@ async function openStream(attempts, isCurrent) {
 export function createMicrophone({
   onFrame,
   onLost = () => {},
+  onUnused = () => {},
   workletUrl = "./capture-worklet.js",
 }) {
   let context = null;
@@ -171,6 +173,7 @@ export function createMicrophone({
     window.clearTimeout(entry.timer);
     // Still opening: the pending open sees it was released and closes itself.
     if (entry.attached) disconnect();
+    onUnused();
   }
 
   function prepare(attempts) {

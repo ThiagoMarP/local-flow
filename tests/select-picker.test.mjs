@@ -158,6 +158,22 @@ test("opção com nota mostra a nota na lista e no campo fechado", () => {
   assert.equal(byId("profileSelectOption0").querySelector(".select-note").textContent, "não baixado");
 });
 
+test("opção com detalhe mostra o detalhe só na lista", () => {
+  const { select, pickers } = setup();
+  select.options[0].dataset.detail = "sem IA";
+  pickers.sync();
+  assert.equal(byId("profileSelectValue").textContent, "Rápido");
+  assert.equal(byId("profileSelectOption0").querySelector(".select-note").textContent, "sem IA");
+});
+
+test("a lista é medida na largura final, em que um nome longo ocupa duas linhas", () => {
+  const { menu, key } = setup();
+  const border = menu.offsetHeight - menu.clientHeight;
+  Object.defineProperty(menu, "scrollHeight", { get: () => (menu.style.width === "200px" ? 190 : 170) });
+  key("ArrowDown");
+  assert.equal(menu.style.maxHeight, `${190 + border}px`);
+});
+
 test("a lista abre para cima sem espaço embaixo e nunca passa da janela", () => {
   const viewport = { width: 900, height: 700 };
   const down = menuPlacement({ top: 100, bottom: 130, left: 20, width: 200 }, 200, viewport);

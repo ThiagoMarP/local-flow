@@ -13,10 +13,10 @@ Não envie este ZIP ao público e não publique o arquivo `LocalFlow-Dev.cer`.
    de desenvolvimento. Confirme somente porque este pacote foi gerado
    localmente por você.
 4. O painel do Local Flow será aberto automaticamente ao terminar.
-5. Na aba **Modelos**, indicada por `!` na primeira execução, baixe
-   **Small · rápido**.
-6. Em **Configurações**, escolha **Rápido · Small** e teste primeiro com
-   **Tratamento do texto: Literal**.
+5. Na página **Modelos**, indicada por `!` na primeira execução, baixe
+   **Small · rápido**. O primeiro modelo baixado já entra em uso.
+6. Em **Configurações → Revisão**, teste primeiro com **Tratamento do texto:
+   Literal**.
 
 Para usar a configuração de Thiago Marçal, instale o Ollama, execute
 `ollama pull qwen2.5:3b` e depois escolha **Tratamento do texto: Limpo**.

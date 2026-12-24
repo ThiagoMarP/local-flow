@@ -1,26 +1,25 @@
 // What happened to the text of a finished dictation, in the words used by the
 // status line, the "Última transcrição" card and the capsule.
 //
-// `capsule` replaces fields of what the capsule gets, when its few words must
-// differ from the panel's sentence.
+// `capsuleMessage` is for when the capsule, which has no card below, cannot use
+// the panel's sentence.
 export function describeDelivery(result) {
   if (result.autoPasted) {
     return {
       state: "success",
-      message: "Colagem enviada; confira o campo.",
-      note: result.clipboardRestored
-        ? "Se faltar, clique em Copiar e use Ctrl+V."
-        : "Texto também copiado; use Ctrl+V se faltar.",
+      message: "Texto enviado.",
+      note: result.clipboardRestored ? "Não apareceu? Use Copiar." : "Não apareceu? Use Ctrl+V.",
       manualPaste: false,
+      capsuleMessage: "Colagem enviada; confira o campo.",
     };
   }
   if (result.reason === "clipboard-busy") {
     return {
       state: "error",
       message: "Não consegui copiar: outro programa está usando a área de transferência. O texto está salvo; tente Copiar daqui a pouco.",
-      note: "Ainda não foi copiado.",
+      note: "Ainda não copiada.",
       manualPaste: false,
-      capsule: { message: "Área de cópia ocupada" },
+      capsuleMessage: "Área de cópia ocupada",
     };
   }
   if (result.reason === "screen-locked") {
@@ -42,7 +41,7 @@ export function describeDelivery(result) {
   return {
     state: "success",
     message: "Não consegui colar; use Ctrl+V.",
-    note: "Texto copiado; use Ctrl+V para inserir.",
+    note: "Use Ctrl+V para inserir.",
     manualPaste: true,
   };
 }

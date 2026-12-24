@@ -1,3 +1,5 @@
+import { createFocusKeeper, icon } from "./dom.js";
+
 const TYPEAHEAD_RESET_MS = 500;
 const MENU_MAX_HEIGHT = 280;
 const MENU_GAP = 6;
@@ -95,7 +97,7 @@ export function createSelectPickers(selects) {
     let activeIndex = -1;
     let search = "";
     let searchTimer;
-    let refocusWhenEnabled = false;
+    const focus = createFocusKeeper([trigger]);
 
     function clearSearch() {
       window.clearTimeout(searchTimer);
@@ -139,6 +141,8 @@ export function createSelectPickers(selects) {
       menu.style.maxHeight = "";
       const rect = trigger.getBoundingClientRect();
       openedAt = { top: rect.top, left: rect.left };
+      // Before measuring: at this width a long name takes two lines.
+      menu.style.width = `${rect.width}px`;
       const frame = menu.offsetHeight - menu.clientHeight;
       const place = menuPlacement(rect, menu.scrollHeight + frame, {
         width: window.innerWidth,
@@ -197,15 +201,11 @@ export function createSelectPickers(selects) {
       current.textContent = selected
         ? `${selected.textContent.trim()}${note ? ` (${note})` : ""}`
         : "Selecione";
-      if (select.disabled && document.activeElement === trigger) refocusWhenEnabled = true;
+      // A dictation locks some fields for a moment: the focus comes back.
+      focus.hold();
       trigger.disabled = select.disabled;
       if (active === picker && select.disabled) closeActive();
-      // A dictation locks some fields for a moment. Give the focus back unless
-      // the person has moved on to something else.
-      if (!select.disabled && refocusWhenEnabled) {
-        refocusWhenEnabled = false;
-        if (!document.activeElement || document.activeElement === document.body) trigger.focus();
-      }
+      focus.release();
 
       const activeValue = nodes[activeIndex]?.dataset.value;
       menu.replaceChildren();
@@ -221,16 +221,17 @@ export function createSelectPickers(selects) {
         const name = document.createElement("span");
         name.textContent = option.textContent.trim();
         node.append(name);
-        if (option.dataset.note) {
+        // A note goes with the choice to the trigger; a detail is only for choosing.
+        const aside = option.dataset.note || option.dataset.detail;
+        if (aside) {
           const hint = document.createElement("span");
           hint.className = "select-note";
-          hint.textContent = option.dataset.note;
+          hint.textContent = aside;
           node.append(hint);
         }
         const check = document.createElement("span");
         check.className = "select-check";
-        check.setAttribute("aria-hidden", "true");
-        check.textContent = "✓";
+        check.append(icon("check"));
         node.append(check);
         node.addEventListener("click", () => choose(index));
         node.addEventListener("pointermove", () => {

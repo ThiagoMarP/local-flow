@@ -201,7 +201,11 @@ function createHotkeyTrigger({
       windowManager?.setHotkeyStatus?.(status);
       onStatus(status);
     },
-    onEscape,
+    onEscape: () => {
+      // The press it interrupts may have opened the microphone.
+      onRelease();
+      onEscape();
+    },
   });
 
   return { controller, listener };

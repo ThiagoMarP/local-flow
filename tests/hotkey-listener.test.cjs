@@ -25,6 +25,7 @@ function setup() {
     windowManager: { setHotkeyStatus: () => {} },
     onStatus: ({ ready }) => statuses.push(ready),
     onRelease: () => calls.push("release"),
+    onEscape: () => calls.push("escape"),
     spawnProcess: () => {
       const child = new EventEmitter();
       child.stdin = new PassThrough();
@@ -56,6 +57,19 @@ test("hook que cai com as teclas seguradas encerra a gravação", (context) => {
   assert.equal(hooks.length, 2);
   say("ready");
   assert.deepEqual(statuses, [true, false, true]);
+  listener.dispose();
+});
+
+test("Esc antes de as teclas virarem um gesto também devolve o microfone", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { calls, say, listener } = setup();
+  say("ready");
+  say("down");
+  say("escape");
+  assert.deepEqual(calls, ["release", "escape"]);
+  say("up");
+  context.mock.timers.tick(1000);
+  assert.deepEqual(calls, ["release", "escape"]);
   listener.dispose();
 });
 

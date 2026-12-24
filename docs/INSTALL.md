@@ -29,7 +29,7 @@ No primeiro uso:
 O Parakeet serve para o ditado e para reuniões. Nas reuniões o app pede ao
 Parakeet o horário de cada palavra, que é o que permite intercalar as falas do
 seu microfone com as do áudio do sistema. Escolha o modelo das reuniões em
-**Configurações → Reuniões → Qualidade da transcrição**.
+**Configurações → Reuniões → Modelo de voz**.
 
 Os modelos são baixados de `huggingface.co` e salvos em
 `%APPDATA%\local-flow\models`. Você pode baixar mais de um modelo e alternar
@@ -44,7 +44,7 @@ Para os modos **limpo** e **inteligente**, instale o
 ollama pull qwen2.5:3b
 ```
 
-O status do Ollama aparece em **Configurações**. Sem o Ollama, o modo
+O status do Ollama aparece em **Configurações → Revisão**. Sem o Ollama, o modo
 **literal** continua funcionando normalmente.
 
 ## 3. Atualizar
@@ -77,5 +77,6 @@ Remove-Item "$env:APPDATA\local-flow" -Recurse -Force
   o que já foi baixado.
 - **O atalho global não funciona**: outro aplicativo pode estar usando a mesma
   combinação. Ajuste em **Configurações → Atalhos**.
-- **A inserção automática não cola**: confirme que **Colar automaticamente**
-  está ativo e que o campo de destino aceita `Ctrl+V`.
+- **A inserção automática não cola**: confirme que **Colar automaticamente**,
+  em **Configurações → Sistema**, está ativo e que o campo de destino aceita
+  `Ctrl+V`.

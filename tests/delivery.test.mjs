@@ -24,5 +24,5 @@ test("área de transferência ocupada vira erro, sem mandar colar", () => {
   assert.equal(delivery.manualPaste, false);
   assert.doesNotMatch(delivery.message, /Ctrl/);
   // A cápsula é estreita: o recado dela precisa caber.
-  assert.equal(capsuleErrorLabel(delivery.capsule.message), delivery.capsule.message);
+  assert.equal(capsuleErrorLabel(delivery.capsuleMessage), delivery.capsuleMessage);
 });

@@ -1,3 +1,5 @@
+import { createFocusKeeper, element, pressOnce, setText } from "./dom.js";
+import { PROFILE_NAMES } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 
 const GIGABYTE = 1024 * 1024 * 1024;
@@ -15,8 +17,11 @@ function percentOf(ratio) {
 
 // Whisper and Parakeet run on separate engines shipped with the app. Without
 // its engine a model cannot run, however many times it is downloaded.
-export function engineMessage({ whisperReady, parakeetReady }) {
-  if (whisperReady && parakeetReady) return "Tudo pronto para transcrever";
+// `installed` is how many models were downloaded.
+export function engineMessage({ whisperReady, parakeetReady, installed }) {
+  if (whisperReady && parakeetReady) {
+    return installed === 0 ? "Falta só baixar um modelo para começar" : "Tudo pronto para transcrever";
+  }
   if (whisperReady) {
     return "Falta a parte do aplicativo que roda o Parakeet. Os outros modelos funcionam. Para usar o Parakeet, reinstale o Local Flow.";
   }
@@ -83,21 +88,13 @@ export function createSetupController({
   const lastModels = new Map();
   const engineLabel = whisperEngineStatus.querySelector("span:last-child");
 
-  function element(tag, className) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    return node;
-  }
-
   function ensureItem(model) {
     const existing = items.get(model.profile);
     if (existing) return existing;
-    const li = document.createElement("li");
-    li.className = "model-item";
+    const li = element("li", "model-item");
     li.dataset.profile = model.profile;
     const info = element("div", "model-info");
-    const name = element("strong");
-    name.textContent = model.name;
+    const name = element("strong", "", model.name);
     const meta = element("small", "model-meta");
     const note = element("p", "field-note");
     note.hidden = true;
@@ -120,14 +117,16 @@ export function createSetupController({
         download(model.profile);
       }
     });
-    const useButton = element("button", "button primary model-use");
+    pressOnce(button);
+    const useButton = element("button", "button secondary model-use", "Usar este");
     useButton.type = "button";
-    useButton.textContent = "Usar este";
+    useButton.setAttribute("aria-label", `Usar este: ${PROFILE_NAMES[model.profile] || model.name}`);
     useButton.addEventListener("click", () => onUseModel?.(model.profile));
     action.append(progress, button, useButton);
     li.append(info, action);
     modelList.append(li);
-    const entry = { li, meta, note, button, useButton, progress, bar };
+    const focus = createFocusKeeper([button, useButton]);
+    const entry = { li, meta, note, button, useButton, progress, bar, focus };
     items.set(model.profile, entry);
     showProgress(entry, 0);
     return entry;
@@ -172,17 +171,24 @@ export function createSetupController({
         : `≈ ${formatBytes(model.approxBytes)}${engineReady ? " · não baixado" : ""}`;
     }
     const error = downloadErrors.get(model.profile);
+    // With no engine at all, the notice above the list says it once for all.
+    const someEngine = engines.whisperReady || engines.parakeetReady;
     if (error) showNote(entry, "error", error);
-    else if (!engineReady) showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    else if (!engineReady && someEngine) {
+      showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    }
     else showNote(entry, "info", "");
-    entry.button.textContent = actions.main.label;
+    entry.focus.hold();
+    setText(entry.button, actions.main.label);
+    entry.button.setAttribute("aria-label",
+      `${actions.main.label}${isDownloading ? " download do" : ""} ${PROFILE_NAMES[model.profile] || model.name}`);
     entry.button.dataset.role = actions.main.role;
     entry.button.disabled = actions.main.disabled;
-    // "Usar este" leaves the row it was pressed on; the focus stays there.
-    const loseFocus = !actions.use && document.activeElement === entry.useButton;
     entry.useButton.hidden = !actions.use;
     entry.useButton.disabled = actions.use ? actions.use.disabled : true;
-    if (loseFocus) entry.button.focus();
+    // "Usar este" leaves the row it was pressed on, and a dictation locks both
+    // for a moment: the focus stays on the row.
+    entry.focus.release(actions.use ? undefined : entry.button);
   }
 
   function renderAll() {
@@ -207,15 +213,12 @@ export function createSetupController({
       status = await window.localFlow.getSetupStatus();
     } catch {
       summaryStatus.textContent = "Não foi possível verificar";
-      summaryStatus.classList.add("saving");
       return null;
     }
 
     const whisperReady = Boolean(status.whisperAvailable);
     const parakeetReady = Boolean(status.parakeetAvailable);
     engines = { whisperReady, parakeetReady };
-    whisperEngineStatus.classList.toggle("error", !whisperReady || !parakeetReady);
-    engineLabel.textContent = engineMessage(engines);
     modelsDirPath.textContent = `Pasta dos modelos: ${status.modelsDir}`;
     modelsDirPath.title = status.modelsDir;
 
@@ -226,7 +229,11 @@ export function createSetupController({
       if (model.available) available += 1;
     }
     summaryStatus.textContent = `${available} de ${models.length} instalados`;
-    summaryStatus.classList.toggle("saving", available === 0);
+    const enginesReady = whisperReady && parakeetReady;
+    whisperEngineStatus.classList.toggle("is-ready", enginesReady && available > 0);
+    whisperEngineStatus.classList.toggle("error", !enginesReady);
+    whisperEngineStatus.classList.toggle("is-first-run", !available);
+    engineLabel.textContent = engineMessage({ ...engines, installed: available });
 
     if (!autoDecided) {
       autoDecided = true;
