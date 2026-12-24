@@ -66,6 +66,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   // separado. O padrão é o mesmo do ditado: um download só apronta os dois.
   meetingProfile: "parakeet",
   meetingSummaryModel: AUTO_MODEL,
+  // Notices a call by the open microphone and offers to record it.
+  callPrompt: true,
   nativeHotkey: true,
   microphoneId: "default",
   autoPaste: true,
@@ -146,6 +148,10 @@ function normalizeSettings(value = {}) {
       value.meetingSummaryModel,
       DEFAULT_SETTINGS.meetingSummaryModel,
     ),
+    callPrompt:
+      typeof value.callPrompt === "boolean"
+        ? value.callPrompt
+        : DEFAULT_SETTINGS.callPrompt,
     nativeHotkey:
       typeof value.nativeHotkey === "boolean"
         ? value.nativeHotkey

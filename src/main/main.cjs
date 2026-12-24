@@ -43,9 +43,12 @@ const {
 const { MeetingStore } = require("./services/meeting-store.cjs");
 const { OllamaRunner } = require("./services/ollama-runner.cjs");
 const { MeetingCaptureStore } = require("./services/meeting-capture-store.cjs");
+const { CallPromptWindow } = require("./services/call-prompt-window.cjs");
 const { UsageStore } = require("./services/usage-store.cjs");
 const { WindowManager } = require("./services/window-manager.cjs");
 const { registerAppIpc } = require("./app-ipc.cjs");
+const { CallMonitor } = require("./call-monitor.cjs");
+const { CallPrompt } = require("./call-prompt.cjs");
 const { DictationSession } = require("./dictation-session.cjs");
 const { MeetingController } = require("./meeting-controller.cjs");
 const { configureMicrophonePermission } = require("./permissions.cjs");
@@ -83,6 +86,9 @@ let testHarness;
 let dictation;
 let meetings;
 let ollamaRunner;
+let callMonitor;
+let callPrompt;
+let callPromptWindow;
 let shortcuts;
 let shortcutController;
 let hotkeyTrigger;
@@ -137,6 +143,16 @@ const hasSingleInstanceLock = automatedRun
   ? true
   : app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
+
+// Nothing watches the microphones while the question is turned off.
+function syncCallMonitor({ callPrompt: enabled }) {
+  if (enabled && (!automatedRun || process.env.LOCAL_FLOW_CALL_TEST === "1")) {
+    callMonitor.start();
+    return;
+  }
+  callMonitor.stop();
+  callPrompt.reset();
+}
 
 function applyUiState(payload, options) {
   windowManager.applyUiState(payload, options);
@@ -572,12 +588,34 @@ app.whenReady().then(async () => {
     isDictationBusy: () => dictation.isBusy(),
     isDictationRecording: () => dictation.isRecording(),
     withOllama: (work) => ollamaRunner.use(work),
+    onRecordingChange: (recording) => callPrompt?.onRecordingChange(recording),
     // The Whisper profiles only check the model file; the engine counts too.
     isModelInstalled: async (profile) => {
       const runtime = await inspectAsrRuntime(projectRoot, appPaths);
       return runtime.profiles[profile]?.available === true &&
         (profile === "parakeet" || runtime.whisperAvailable);
     },
+  });
+  callPromptWindow = new CallPromptWindow({
+    projectRoot,
+    ipcMain,
+    logger,
+    onAnswer: (accepted) => callPrompt.answer(accepted).catch((error) =>
+      logger.error("call_prompt_failed", error)),
+  });
+  callPrompt = new CallPrompt({
+    window: callPromptWindow,
+    isEnabled: () => settingsStore.get().callPrompt,
+    isRecording: () => meetings.ownsCapsule(),
+    startRecording: () => meetings.toggle("start"),
+    stopRecording: () => meetings.toggle("stop"),
+    notify,
+    logger,
+  });
+  callMonitor = new CallMonitor({
+    scriptPath: appPaths.callMonitor,
+    onApps: (apps) => callPrompt.onApps(apps),
+    logger,
   });
   const lastTranscriptionPaster = new LastTranscriptionPaster({
     historyStore,
@@ -625,6 +663,7 @@ app.whenReady().then(async () => {
     applyUiState,
     getActiveProfile: () => activeProfile,
     setActiveProfile: (profile) => { activeProfile = profile; },
+    onSettingsChange: syncCallMonitor,
   });
   // The Parakeet server starts on the GPU in ~3 s; start it as the recording
   // begins so it is ready when the transcription is. Only on the transition:
@@ -726,6 +765,8 @@ app.whenReady().then(async () => {
     }
   }
 
+  syncCallMonitor(settings);
+
   app.on("activate", () => windowManager.showDashboard());
   powerMonitor.on("suspend", () => interruptDictationForSystem("suspend"));
   powerMonitor.on("lock-screen", () => interruptDictationForSystem("lock-screen"));
@@ -745,6 +786,8 @@ app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   hotkeyTrigger?.listener.dispose();
   windowsBridge?.dispose();
+  callMonitor?.stop();
+  callPromptWindow?.dispose();
   parakeetServer.dispose();
   ollamaRunner?.stop();
   logger?.flush();

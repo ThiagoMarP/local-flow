@@ -110,6 +110,7 @@ const settingsController = createSettingsController({
   shortcutSelect: document.querySelector("#shortcutSelect"),
   meetingShortcutSelect: document.querySelector("#meetingShortcutSelect"),
   repasteShortcutSelect: document.querySelector("#repasteShortcutSelect"),
+  callPromptInput: document.querySelector("#callPromptInput"),
   meetingCaptureModeSelect: document.querySelector("#meetingCaptureModeSelect"),
   meetingProfileSelect,
   meetingSummaryModelSelect,

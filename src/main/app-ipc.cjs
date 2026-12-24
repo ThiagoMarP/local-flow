@@ -30,6 +30,7 @@ function registerAppIpc({
   applyUiState,
   getActiveProfile,
   setActiveProfile,
+  onSettingsChange = () => {},
 }) {
   ipcMain.handle("runtime:inspect", async () => {
     const [runtime, revision] = await Promise.all([
@@ -124,6 +125,7 @@ function registerAppIpc({
     }
 
     setActiveProfile(next.profile);
+    onSettingsChange(next);
     if (next.launchAtLogin !== previous.launchAtLogin && canManageLoginItem) {
       loginItemService.apply(next.launchAtLogin);
     }

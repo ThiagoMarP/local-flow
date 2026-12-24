@@ -114,7 +114,7 @@ async function checkLayout() {
   ok("native/parakeet (runtime e licenças)");
 
   const winDir = path.join(resourcesDir, "native", "windows");
-  for (const file of ["foreground-helper.ps1", "hotkey-listener.ps1"]) {
+  for (const file of ["foreground-helper.ps1", "hotkey-listener.ps1", "call-monitor.ps1"]) {
     if (!(await exists(path.join(winDir, file)))) {
       throw new Error(`extraResource ausente: native/windows/${file}`);
     }

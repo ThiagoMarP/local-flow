@@ -37,6 +37,7 @@ function resolveAppPaths({ app, projectRoot, env = process.env } = {}) {
     nativeWindowsDir,
     foregroundHelper: path.join(nativeWindowsDir, "foreground-helper.ps1"),
     hotkeyListener: path.join(nativeWindowsDir, "hotkey-listener.ps1"),
+    callMonitor: path.join(nativeWindowsDir, "call-monitor.ps1"),
     modelsDir,
   };
 }

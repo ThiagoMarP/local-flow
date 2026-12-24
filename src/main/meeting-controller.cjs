@@ -48,6 +48,8 @@ class MeetingController {
     isModelInstalled = async () => true,
     // Opens Ollama while a summary needs it.
     withOllama = (work) => work(),
+    // Recording started or stopped, whoever asked for it.
+    onRecordingChange = () => {},
   }) {
     this.windowManager = windowManager;
     this.settingsStore = settingsStore;
@@ -63,8 +65,9 @@ class MeetingController {
     this.isDictationRecording = isDictationRecording;
     this.isModelInstalled = isModelInstalled;
     this.withOllama = withOllama;
+    this.onRecordingChange = onRecordingChange;
 
-    this.capturing = false;
+    this.recording = false;
     this.stopping = false;
     // Between the shortcut and the start command, while the model is checked.
     this.checkingStart = false;
@@ -82,6 +85,16 @@ class MeetingController {
     this.summaryQueue = Promise.resolve();
     this.summarizing = new Set();
     this.retrying = new Set();
+  }
+
+  get capturing() {
+    return this.recording;
+  }
+
+  set capturing(value) {
+    if (value === this.recording) return;
+    this.recording = value;
+    this.onRecordingChange(value);
   }
 
   send(channel, payload) {
