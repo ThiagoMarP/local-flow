@@ -1,5 +1,5 @@
 import { createFocusKeeper, element, pressOnce, setText } from "./dom.js";
-import { PROFILE_NAMES } from "./format.js";
+import { shortModelName } from "./format.js";
 import { ipcErrorMessage } from "./ipc-error.js";
 
 const GIGABYTE = 1024 * 1024 * 1024;
@@ -33,9 +33,10 @@ export function engineMessage({ whisperReady, parakeetReady, installed }) {
 
 // Which buttons a model row shows. An installed model that is not the one in
 // use offers "Usar este"; re-downloading an installed model is a rare repair,
-// so it stays a quiet secondary action. Nothing changes while the dashboard is
-// busy recording or transcribing, one download runs at a time, and a model
-// whose engine is missing can be neither used nor downloaded.
+// so it stays a quiet secondary action, unless a newer version replaces it.
+// Nothing changes while the dashboard is busy recording or transcribing, one
+// download runs at a time, and a model whose engine is missing can be neither
+// used nor downloaded.
 export function modelRowActions(
   model,
   { activeProfile, downloading, disabled, engineReady = true },
@@ -57,8 +58,8 @@ export function modelRowActions(
     active,
     use: active ? null : { label: "Usar este", disabled: disabled || !engineReady },
     main: {
-      role: "redownload",
-      label: "Baixar novamente",
+      role: model.update ? "download" : "redownload",
+      label: model.update ? "Atualizar" : "Baixar novamente",
       disabled: disabled || otherDownloading || !engineReady,
     },
   };
@@ -84,7 +85,8 @@ export function createSetupController({
   let autoDecided = false;
   let downloading = null;
   let activeProfile = null;
-  let engines = { whisperReady: true, parakeetReady: true };
+  let installed = 0;
+  let engines = { whisperReady: true, parakeetReady: true, parakeetSupported: true };
   const lastModels = new Map();
   const engineLabel = whisperEngineStatus.querySelector("span:last-child");
 
@@ -94,16 +96,15 @@ export function createSetupController({
     const li = element("li", "model-item");
     li.dataset.profile = model.profile;
     const info = element("div", "model-info");
-    const name = element("strong", "", model.name);
+    const title = element("strong");
     const meta = element("small", "model-meta");
     const note = element("p", "field-note");
     note.hidden = true;
-    info.append(name, meta, note);
+    info.append(title, meta, note);
 
     const action = element("div", "model-action");
     const progress = element("div", "model-progress");
     progress.setAttribute("role", "progressbar");
-    progress.setAttribute("aria-label", `Download de ${model.name}`);
     progress.setAttribute("aria-valuemin", "0");
     progress.setAttribute("aria-valuemax", "100");
     const bar = element("span");
@@ -120,13 +121,12 @@ export function createSetupController({
     pressOnce(button);
     const useButton = element("button", "button secondary model-use", "Usar este");
     useButton.type = "button";
-    useButton.setAttribute("aria-label", `Usar este: ${PROFILE_NAMES[model.profile] || model.name}`);
     useButton.addEventListener("click", () => onUseModel?.(model.profile));
     action.append(progress, button, useButton);
     li.append(info, action);
     modelList.append(li);
     const focus = createFocusKeeper([button, useButton]);
-    const entry = { li, meta, note, button, useButton, progress, bar, focus };
+    const entry = { li, title, meta, note, button, useButton, progress, bar, focus };
     items.set(model.profile, entry);
     showProgress(entry, 0);
     return entry;
@@ -148,11 +148,18 @@ export function createSetupController({
     entry.note.textContent = text;
   }
 
+  function canRun(profile) {
+    if (profile !== "parakeet") return engines.whisperReady;
+    return engines.parakeetReady && engines.parakeetSupported;
+  }
+
   function renderModel(model) {
-    lastModels.set(model.profile, model);
     const entry = ensureItem(model);
-    const engineReady =
-      model.profile === "parakeet" ? engines.parakeetReady : engines.whisperReady;
+    const engineReady = canRun(model.profile);
+    // Where someone new should start. A computer that cannot run Parakeet starts
+    // with the lightest Whisper.
+    const recommended = !model.available && engineReady &&
+      model.profile === (canRun("parakeet") ? "parakeet" : "fast");
     const actions = modelRowActions(model, {
       activeProfile,
       downloading,
@@ -160,8 +167,15 @@ export function createSetupController({
       engineReady,
     });
     const isDownloading = actions.main.role === "cancel";
+    // A download brings the newer version, when there is one.
+    const update = model.available ? model.update : null;
+    const target = shortModelName((update || model).name);
+    setText(entry.title, model.name);
+    entry.progress.setAttribute("aria-label", `Download do ${target}`);
+    entry.useButton.setAttribute("aria-label", `Usar este: ${shortModelName(model.name)}`);
     entry.li.dataset.available = String(model.available);
     entry.li.dataset.active = String(actions.active);
+    entry.li.dataset.recommended = String(recommended);
     entry.progress.classList.toggle("active", isDownloading);
     entry.progress.hidden = !isDownloading;
     if (!isDownloading) {
@@ -174,15 +188,26 @@ export function createSetupController({
     // With no engine at all, the notice above the list says it once for all.
     const someEngine = engines.whisperReady || engines.parakeetReady;
     if (error) showNote(entry, "error", error);
+    else if (model.profile === "parakeet" && !engines.parakeetSupported) {
+      showNote(entry, "warning", "Este modelo precisa de um processador mais novo que o deste computador. Os outros funcionam.");
+    }
     else if (!engineReady && someEngine) {
       showNote(entry, "warning", "Este modelo não roda nesta instalação. Reinstale o Local Flow.");
+    }
+    else if (update) {
+      showNote(entry, "info",
+        `Há uma versão melhor: ${target} (${formatBytes(update.approxBytes)}). Enquanto ela baixa, a atual continua funcionando.`);
     }
     else showNote(entry, "info", "");
     entry.focus.hold();
     setText(entry.button, actions.main.label);
-    entry.button.setAttribute("aria-label",
-      `${actions.main.label}${isDownloading ? " download do" : ""} ${PROFILE_NAMES[model.profile] || model.name}`);
+    const link = isDownloading ? " download do" : update ? " para" : "";
+    entry.button.setAttribute("aria-label", `${actions.main.label}${link} ${target}`);
     entry.button.dataset.role = actions.main.role;
+    // With nothing installed, one of the "Baixar" stands out.
+    const lead = recommended && !installed && !isDownloading;
+    entry.button.classList.toggle("primary", lead);
+    entry.button.classList.toggle("secondary", !lead);
     entry.button.disabled = actions.main.disabled;
     entry.useButton.hidden = !actions.use;
     entry.useButton.disabled = actions.use ? actions.use.disabled : true;
@@ -218,22 +243,20 @@ export function createSetupController({
 
     const whisperReady = Boolean(status.whisperAvailable);
     const parakeetReady = Boolean(status.parakeetAvailable);
-    engines = { whisperReady, parakeetReady };
+    engines = { whisperReady, parakeetReady, parakeetSupported: status.parakeetSupported !== false };
     modelsDirPath.textContent = `Pasta dos modelos: ${status.modelsDir}`;
     modelsDirPath.title = status.modelsDir;
 
     const models = Object.values(status.models);
-    let available = 0;
-    for (const model of models) {
-      renderModel(model);
-      if (model.available) available += 1;
-    }
-    summaryStatus.textContent = `${available} de ${models.length} instalados`;
+    installed = models.filter((model) => model.available).length;
+    for (const model of models) lastModels.set(model.profile, model);
+    renderAll();
+    summaryStatus.textContent = `${installed} de ${models.length} instalados`;
     const enginesReady = whisperReady && parakeetReady;
-    whisperEngineStatus.classList.toggle("is-ready", enginesReady && available > 0);
+    whisperEngineStatus.classList.toggle("is-ready", enginesReady && installed > 0);
     whisperEngineStatus.classList.toggle("error", !enginesReady);
-    whisperEngineStatus.classList.toggle("is-first-run", !available);
-    engineLabel.textContent = engineMessage({ ...engines, installed: available });
+    whisperEngineStatus.classList.toggle("is-first-run", !installed);
+    engineLabel.textContent = engineMessage({ whisperReady, parakeetReady, installed });
 
     if (!autoDecided) {
       autoDecided = true;
@@ -250,7 +273,8 @@ export function createSetupController({
     if (downloading) return;
     downloading = profile;
     downloadErrors.delete(profile);
-    const name = lastModels.get(profile)?.name || "modelo";
+    const model = lastModels.get(profile);
+    const name = (model?.update || model)?.name || "modelo";
     const entry = items.get(profile);
     if (entry) {
       showProgress(entry, 0);

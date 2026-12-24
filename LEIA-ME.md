@@ -21,8 +21,9 @@ tópicos e tarefas.
    Isso é normal (o app não tem certificado pago). Clique em
    **"Mais informações" → "Executar assim mesmo"**.
 3. Siga o instalador. Na **primeira vez que abrir**, o app mostra a página
-   **Modelos**: clique em **Baixar** no modelo desejado (precisa de internet).
-   Depois disso, funciona sem internet.
+   **Modelos**: clique em **Baixar** no **Parakeet Ultra**, marcado como
+   **Recomendado** (681 MB, precisa de internet). Depois disso, funciona sem
+   internet.
 
 Pronto — o **ditado** e a **transcrição de reunião** já funcionam.
 
@@ -57,9 +58,8 @@ reuniões continuam **transcrevendo e separando as falas** — só não geram a 
 - O áudio e a transcrição das reuniões ficam salvos **somente neste computador**,
   na página **Reuniões**, até você excluir a reunião. O áudio do ditado é temporário.
 - Os atalhos, a qualidade e os modelos podem ser trocados em **Configurações**.
-- Para experimentar o **Parakeet v3**, baixe-o na página **Modelos** e clique em
-  **Usar este**. Para usá-lo também nas reuniões, escolha-o em **Configurações →
-  Reuniões**.
+- Para trocar o modelo do ditado, baixe outro na página **Modelos** e clique em
+  **Usar este**. O das reuniões é trocado em **Configurações → Reuniões**.
 
 ## Privacidade
 Toda a transcrição e o resumo acontecem no seu computador. Os únicos downloads são os

@@ -138,7 +138,7 @@ test("clicar num erro da cápsula abre a página que resolve", async (t) => {
   for (const [capsuleMessage, page] of [
     ["Não foi possível acessar o microfone: ocupado", "home"],
     ["Baixe um modelo de voz", "models"],
-    ["O modelo Parakeet v3 ainda não foi baixado.", "models"],
+    ["O modelo Parakeet ainda não foi baixado.", "models"],
     ["A transcrição da reunião falhou", "meetings"],
   ]) {
     const { handlers, opened } = setup(t, { capsuleMessage });

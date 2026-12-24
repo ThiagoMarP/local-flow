@@ -2,6 +2,8 @@
 // self-test used by the installer test, plus the IPC surface that powers the
 // first-run wizard.
 
+const { processorRunsParakeet } = require("./services/parakeet-engine.cjs");
+
 async function runSetupSelfTest({
   app,
   projectRoot,
@@ -48,7 +50,12 @@ function registerSetupIpc({
   revisionService,
   logger,
   getActiveProfile,
+  runsParakeet = processorRunsParakeet,
 }) {
+  // Asked once, and only while the answer can still spare a useless download.
+  let processorAnswer = null;
+  const askProcessor = () => (processorAnswer ??= runsParakeet(appPaths.whisperCli));
+
   ipcMain.handle("setup:status", async () => {
     const [runtime, models, revision] = await Promise.all([
       inspectRuntime(projectRoot, {
@@ -67,6 +74,7 @@ function registerSetupIpc({
       modelsDir: appPaths.modelsDir,
       whisperAvailable: runtime.whisperAvailable,
       parakeetAvailable: runtime.parakeetAvailable,
+      parakeetSupported: Boolean(models.parakeet?.available) || await askProcessor(),
       activeProfile: getActiveProfile(),
       models,
       ollama: {

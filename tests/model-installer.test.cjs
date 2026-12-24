@@ -12,6 +12,7 @@ const {
   ModelInstaller,
   ensureWritableModelsDir,
   fetchTransport,
+  findInstalledModel,
   resolveModelEntry,
 } = require("../src/main/services/model-installer.cjs");
 
@@ -33,6 +34,16 @@ test("o catálogo cobre Whisper e Parakeet", () => {
     Object.keys(MODEL_CATALOG).sort(),
     ["accurate", "fast", "parakeet", "standard"],
   );
+});
+
+// Um erro aqui faria quem tem o v3 perder o ditado até baixar o Ultra.
+test("o Parakeet Ultra substitui o v3 que as pessoas já baixaram", () => {
+  assert.equal(MODEL_CATALOG.parakeet.name, "Parakeet Ultra · veloz e preciso");
+  assert.deepEqual(MODEL_CATALOG.parakeet.replaces, {
+    name: "Parakeet v3 · veloz e preciso",
+    file: "parakeet-tdt-0.6b-v3.q8_0.gguf",
+    approxBytes: 713975456,
+  });
 });
 
 // Retomar um download só é seguro se o resultado puder ser conferido.
@@ -297,4 +308,53 @@ test("transporte pede e interpreta a faixa de bytes", async () => {
   });
   assert.deepEqual([refused.ok, refused.status], [false, 416]);
   assert.deepEqual(sent, [{ Range: "bytes=7-" }, {}, { Range: "bytes=7-" }]);
+});
+
+// ----- Um modelo que substitui outro -----
+
+const OLD = { name: "Antigo", file: "old.bin", approxBytes: 3 };
+const REPLACING = { fast: { ...CATALOG.fast, name: "Novo", replaces: OLD } };
+
+test("o modelo antigo continua valendo até o novo chegar", async () => {
+  await withTempDir(async (dir) => {
+    const entry = REPLACING.fast;
+    const { installer } = createInstaller(dir, () => reply(PAYLOAD), { catalog: REPLACING });
+    assert.equal(await findInstalledModel(dir, entry), null);
+    assert.equal((await installer.status()).fast.name, "Novo");
+
+    await writeFile(path.join(dir, OLD.file), "abc");
+    assert.equal((await findInstalledModel(dir, entry)).path, path.join(dir, OLD.file));
+    const before = (await installer.status()).fast;
+    assert.deepEqual(
+      [before.name, before.available, before.bytes, before.approxBytes],
+      ["Antigo", true, 3, 3],
+    );
+    assert.deepEqual(before.update, { name: "Novo", approxBytes: PAYLOAD.length });
+
+    // Um arquivo pela metade não conta como instalado.
+    await writeFile(path.join(dir, FILE), "abc");
+    assert.equal((await findInstalledModel(dir, entry)).file, OLD.file);
+
+    await installer.download("fast");
+    assert.equal((await findInstalledModel(dir, entry)).path, path.join(dir, FILE));
+    const after = (await installer.status()).fast;
+    assert.deepEqual([after.name, after.available, after.update], ["Novo", true, null]);
+  });
+});
+
+test("o arquivo antigo só sai do disco depois que o novo está lá", async () => {
+  await withTempDir(async (dir) => {
+    const { installer } = createInstaller(dir, () => reply(PAYLOAD), { catalog: REPLACING });
+    await writeFile(path.join(dir, OLD.file), "abc");
+    await writeFile(path.join(dir, "outro.bin"), "fica");
+    await installer.removeReplaced();
+    assert.deepEqual((await readdir(dir)).sort(), [OLD.file, "outro.bin"]);
+
+    await installer.download("fast");
+    // O motor ainda pode estar com o antigo aberto: baixar não apaga nada.
+    assert.deepEqual((await readdir(dir)).sort(), [FILE, OLD.file, "outro.bin"]);
+    await installer.removeReplaced();
+    assert.deepEqual((await readdir(dir)).sort(), [FILE, "outro.bin"]);
+    await installer.removeReplaced();
+  });
 });

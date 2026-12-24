@@ -18,7 +18,7 @@ test("abre em Início, pronto para gravar, com o modelo em uso na barra", async 
   assert.equal(openPage(), "home");
   assert.equal(text("status"), "Pronto para gravar");
   assert.equal(byId("recordButton").disabled, false);
-  assert.equal(text("statModel"), "Parakeet v3");
+  assert.equal(text("statModel"), "Parakeet Ultra");
   assert.equal(text("lastMessageText"), "Oi, tudo bem?");
   assert.equal(byId("modelsNavAlert").hidden, true);
   assert.equal(byId("appNotice").hidden, true);
@@ -41,7 +41,7 @@ test("enquanto abre, nada que se perderia ao trocar pode ser usado", async (t) =
   history.resolve([]);
   await panel.pass(1);
   assert.equal(text("status"), "Pronto para gravar");
-  assert.equal(text("statModel"), "Parakeet v3");
+  assert.equal(text("statModel"), "Parakeet Ultra");
   assert.equal(byId("settingsBody").inert, false);
   assert.equal(useFast.disabled, false);
   await panel.change("soundCuesInput", true);
@@ -69,10 +69,28 @@ test("sem nenhum modelo, abre em Modelos, e o primeiro que chega libera o ditado
 
   await panel.click(modelRow("parakeet").querySelector(".model-button"));
   assert.equal(byId("modelsNavAlert").hidden, true);
-  assert.equal(text("statModel"), "Parakeet v3");
+  assert.equal(text("statModel"), "Parakeet Ultra");
   assert.equal(text("status"), "Pronto para gravar");
   assert.equal(byId("recordButton").disabled, false);
-  assert.equal(text("announcer"), "Parakeet v3 · veloz e preciso instalado.");
+  assert.equal(text("announcer"), "Parakeet Ultra · veloz e preciso instalado.");
+});
+
+test("quem só tem o Parakeet v3 dita com ele, e o painel troca de nome ao atualizar", async (t) => {
+  const outdated = ["parakeet"];
+  const panel = await openPanel(t, {
+    outdated,
+    answers: { "setup:download": (profile) => { outdated.pop(); return { profile }; } },
+  });
+  assert.equal(openPage(), "home");
+  assert.equal(text("status"), "Pronto para gravar");
+  assert.equal(text("statModel"), "Parakeet v3");
+  assert.equal(text("profileSelectValue"), "Parakeet v3 · veloz e preciso");
+  assert.match(text("meetingModelHint"), /^Transcrição com Parakeet v3, /);
+
+  await panel.click(modelRow("parakeet").querySelector(".model-button"));
+  assert.equal(text("statModel"), "Parakeet Ultra");
+  assert.equal(text("profileSelectValue"), "Parakeet Ultra · veloz e preciso");
+  assert.match(text("meetingModelHint"), /^Transcrição com Parakeet Ultra, /);
 });
 
 test("sem a parte que transcreve, diz para reinstalar e não deixa gravar", async (t) => {
@@ -161,7 +179,7 @@ test("um dia da semana abre aquele dia no histórico", async (t) => {
 test("Alterar, em Reuniões, abre a aba das reuniões nas configurações", async (t) => {
   const panel = await openPanel(t);
   await panel.click(navItem("meetings"));
-  assert.match(text("meetingModelHint"), /^Transcrição com Parakeet v3, /);
+  assert.match(text("meetingModelHint"), /^Transcrição com Parakeet Ultra, /);
   await panel.click("meetingSettingsLink");
   assert.equal(openPage(), "settings");
   assert.equal(byId("settingsMeetings").hidden, false);

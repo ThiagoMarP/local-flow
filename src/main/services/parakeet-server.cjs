@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const net = require("node:net");
 const { createAbortError, throwIfAborted } = require("./cancellation.cjs");
+const { engineEnv, engineSeesGpu } = require("./parakeet-engine.cjs");
 
 const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 const DEFAULT_STARTUP_TIMEOUT_MS = 30000;
@@ -48,6 +49,7 @@ class ParakeetServer {
     spawnProcess = spawn,
     fetchImpl = globalThis.fetch,
     pickPort = findFreePort,
+    seesGpu = engineSeesGpu,
     onEvent = () => {},
   }) {
     this.executable = executable;
@@ -57,6 +59,7 @@ class ParakeetServer {
     this.spawnProcess = spawnProcess;
     this.fetchImpl = fetchImpl;
     this.pickPort = pickPort;
+    this.seesGpu = seesGpu;
     this.onEvent = onEvent;
     this.current = null;
     this.starting = null;
@@ -161,7 +164,7 @@ class ParakeetServer {
     return promise;
   }
 
-  async start(modelPath) {
+  async start(modelPath, device = "auto") {
     const startedAt = Date.now();
     const port = await this.pickPort();
     const apiKey = randomBytes(24).toString("hex");
@@ -172,10 +175,10 @@ class ParakeetServer {
         "serve",
         "--asr-model",
         modelPath,
-        // GPU when there is one (Vulkan on the Radeon 890M is 5-6x faster
-        // than the CPU), CPU otherwise.
+        // "auto" is the GPU: Vulkan on the Radeon 890M is 5-6x faster than
+        // the CPU.
         "--device",
-        "auto",
+        device,
         "--host",
         "127.0.0.1",
         "--port",
@@ -187,14 +190,13 @@ class ParakeetServer {
         stdio: "ignore",
         // The docs recommend the environment over argv so the key does not
         // show up in process listings.
-        env: {
-          ...process.env,
+        env: engineEnv({
           NEMO_SPEECH_HTTP_API_KEY: apiKey,
           // AMD drivers before 2025 lack the Vulkan bfloat16 extension, and
           // ggml then fails to create the device at all. Not asking for
           // bfloat16 keeps the rest of Vulkan (fp16 included) working.
           GGML_VK_DISABLE_BFLOAT16: "1",
-        },
+        }),
       },
     );
     const server = {
@@ -231,7 +233,7 @@ class ParakeetServer {
       }
       if (ready && !this.disposed) {
         this.current = server;
-        this.onEvent("parakeet_server_ready", { startupMs: Date.now() - startedAt });
+        this.onEvent("parakeet_server_ready", { startupMs: Date.now() - startedAt, device });
         this.scheduleIdleStop();
         return server;
       }
@@ -242,6 +244,11 @@ class ParakeetServer {
       throw new Error("O servidor Parakeet foi encerrado.");
     }
     child.kill();
+    // Without a graphics card "auto" exits at once instead of using the CPU,
+    // where a warm server still saves the model load of every dictation.
+    if (device === "auto" && server.exited && !(await this.seesGpu(this.executable))) {
+      return this.start(modelPath, "cpu");
+    }
     this.retryStartAt = Date.now() + this.startRetryMs;
     this.onEvent("parakeet_server_start_failed", {
       exited: server.exited,

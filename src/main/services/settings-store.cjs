@@ -55,15 +55,15 @@ const ALLOWED_REPASTE_SHORTCUTS = new Map([
 
 const DEFAULT_SETTINGS = Object.freeze({
   version: SETTINGS_VERSION,
-  profile: "standard",
+  profile: "parakeet",
   vocabulary: ["Electron", "TypeScript", "Whisper", "Ollama"],
   shortcut: "CommandOrControl+Shift+Space",
   meetingShortcut: "CommandOrControl+Alt+R",
   repasteShortcut: "CommandOrControl+Alt+V",
   meetingCaptureMode: "both",
-  // Reunião tem modelo próprio (independente do ditado): whisper rápido por
-  // padrão (prioriza velocidade) e o LLM do resumo separado.
-  meetingProfile: "fast",
+  // Reunião tem modelo próprio (independente do ditado) e o LLM do resumo
+  // separado. O padrão é o mesmo do ditado: um download só apronta os dois.
+  meetingProfile: "parakeet",
   meetingSummaryModel: DEFAULT_MODEL,
   nativeHotkey: true,
   microphoneId: "default",

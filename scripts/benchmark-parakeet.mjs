@@ -3,10 +3,17 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
+const { resolveAppPaths } = require("../src/main/services/app-paths.cjs");
+const { MODEL_CATALOG, findInstalledModel } = require(
+  "../src/main/services/model-installer.cjs",
+);
 const { transcribeParakeetWav } = require(
   "../src/main/services/parakeet-service.cjs",
 );
 const root = process.cwd();
+const { modelsDir } = resolveAppPaths({ projectRoot: root });
+const model = await findInstalledModel(modelsDir, MODEL_CATALOG.parakeet);
+if (!model) throw new Error(`Nenhum modelo Parakeet em ${modelsDir}.`);
 const samplesDir = path.join(root, "benchmarks", "samples");
 const resultsDir = path.join(root, "docs", "historico", "outputs");
 const prompts = JSON.parse(
@@ -58,6 +65,7 @@ for (const sampleFile of (await readdir(samplesDir)).filter((file) =>
   if (!prompt) continue;
   const result = await transcribeParakeetWav({
     projectRoot: root,
+    modelsDir,
     wavBuffer: await readFile(path.join(samplesDir, sampleFile)),
   });
   const wer = wordErrorRate(prompt.text, result.text);
@@ -74,7 +82,7 @@ for (const sampleFile of (await readdir(samplesDir)).filter((file) =>
 }
 
 const summary = {
-  model: "parakeet-tdt-0.6b-v3.q8_0.gguf",
+  model: model.file,
   samples: details.length,
   averageWer:
     details.reduce((sum, row) => sum + row.wer, 0) / details.length,
@@ -84,6 +92,6 @@ const summary = {
 console.log(JSON.stringify(summary, null, 2));
 await mkdir(resultsDir, { recursive: true });
 await writeFile(
-  path.join(resultsDir, "parakeet-v3-q8-report.json"),
+  path.join(resultsDir, `${path.parse(model.file).name}-report.json`),
   JSON.stringify({ generatedAt: new Date().toISOString(), summary, details }, null, 2),
 );

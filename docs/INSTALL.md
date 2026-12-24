@@ -18,18 +18,30 @@ O instalador inclui os mecanismos de transcrição, mas **não** os modelos de v
 No primeiro uso:
 
 1. Abra o Local Flow.
-2. Na página **Modelos**, clique em **Baixar** no modelo desejado:
-   - **Small · rápido** (~190 MB): menor latência.
-   - **Medium · padrão** (~514 MB): equilíbrio recomendado.
-   - **Large V3 Turbo · precisão** (~547 MB): maior qualidade.
-   - **Parakeet v3 · veloz e preciso** (~681 MB, Parakeet TDT 0.6B v3): alternativa para ditado em português.
+2. Na página **Modelos**, clique em **Baixar** no **Parakeet Ultra**, marcado como
+   **Recomendado** (~681 MB). Dos quatro, é o mais rápido e o que menos errou no
+   nosso [teste em português](asr-model-comparison-2026-12.md).
 3. Aguarde a barra de progresso concluir. O primeiro modelo baixado já entra em
-   uso. Para trocar depois, clique em **Usar este** na mesma página.
+   uso, no ditado e nas reuniões.
 
-O Parakeet serve para o ditado e para reuniões. Nas reuniões o app pede ao
-Parakeet o horário de cada palavra, que é o que permite intercalar as falas do
-seu microfone com as do áudio do sistema. Escolha o modelo das reuniões em
-**Configurações → Reuniões → Modelo de voz**.
+![Página Modelos na primeira abertura, com o Parakeet Ultra recomendado](images/models-first-run.webp)
+
+Os outros modelos também funcionam em português:
+
+- **Small · rápido** (~190 MB): o menor download.
+- **Medium · equilibrado** (~514 MB): entre o Small e o Large.
+- **Large V3 Turbo · precisão** (~547 MB): o mais preciso dos três e o mais lento.
+
+Para trocar o do ditado, clique em **Usar este** na mesma página.
+
+> O Parakeet Ultra precisa de um processador com AVX2: Intel Core desde 2013 e
+> AMD desde 2015 têm, mas alguns Celeron e Pentium mais novos não. Se o seu não
+> tiver, o Local Flow avisa antes do download e recomenda o Small.
+
+Nas reuniões o app pede ao Parakeet o horário de cada palavra, que é o que
+permite intercalar as falas do seu microfone com as do áudio do sistema. Para
+usar outro modelo só nas reuniões, escolha em **Configurações → Reuniões →
+Modelo de voz**.
 
 Os modelos são baixados de `huggingface.co` e salvos em
 `%APPDATA%\local-flow\models`. Você pode baixar mais de um modelo e alternar
@@ -52,6 +64,11 @@ O status do Ollama aparece em **Configurações → Revisão**. Sem o Ollama, o 
 Execute o instalador de uma versão mais nova. As configurações e os modelos já
 baixados são preservados (ficam na pasta de dados do usuário, fora da pasta de
 instalação).
+
+Quem já usava o Parakeet v3 continua com ele e pode trocar pelo Parakeet Ultra:
+na página **Modelos**, clique em **Atualizar**. Enquanto o novo baixa, o antigo
+continua funcionando. O arquivo antigo é apagado na próxima vez que o Local Flow
+abrir.
 
 ## 4. Desinstalar
 

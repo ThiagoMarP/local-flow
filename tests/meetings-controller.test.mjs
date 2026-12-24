@@ -68,7 +68,8 @@ test("o cartão fechado mostra o assunto, os números e a primeira frase", async
   const { cards, countEl } = await open(t);
   const [card] = cards();
   assert.equal(card.querySelector(".meeting-title").textContent, "Orçamento do site");
-  assert.match(card.querySelector(".meeting-meta").textContent, /^Hoje, 15:00 · 42 min · 2 falas · Parakeet v3$/);
+  // A reunião só guarda o perfil, e o Parakeet de ontem pode não ser o de hoje.
+  assert.match(card.querySelector(".meeting-meta").textContent, /^Hoje, 15:00 · 42 min · 2 falas · Parakeet$/);
   assert.equal(card.querySelector(".meeting-excerpt").textContent, "A Ana aprovou o orçamento.");
   assert.equal(card.querySelector(".meeting-body").hidden, true);
   assert.equal(countEl.textContent, "2");

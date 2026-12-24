@@ -1,5 +1,12 @@
 const { MODEL_CATALOG } = require("./services/model-installer.cjs");
 
+// A download can change which Parakeet is installed and the menu does not follow
+// it: the page Modelos is where the version shows.
+function modelLabel(profile) {
+  if (profile === "parakeet") return "Parakeet · veloz e preciso";
+  return (MODEL_CATALOG[profile] || MODEL_CATALOG.standard).name;
+}
+
 // The dictation entry follows what the capsule shows right now.
 function dictationItem(state, toggleDictation) {
   if (state === "recording") {
@@ -60,7 +67,7 @@ function buildTrayTemplate({
     },
     { type: "separator" },
     {
-      label: `Modelo: ${(MODEL_CATALOG[profile] || MODEL_CATALOG.standard).name}`,
+      label: `Modelo: ${modelLabel(profile)}`,
       enabled: false,
     },
     {

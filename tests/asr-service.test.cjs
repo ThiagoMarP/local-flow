@@ -1,6 +1,11 @@
 const assert = require("node:assert/strict");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
-const { createTranscriber } = require("../src/main/services/asr-service.cjs");
+const { createTranscriber, inspectAsrRuntime } = require("../src/main/services/asr-service.cjs");
+const { MODEL_CATALOG } = require("../src/main/services/model-installer.cjs");
+const { fakeModel } = require("./fake-model.cjs");
 
 test("roteia o perfil Parakeet ao motor nativo", async () => {
   const calls = [];
@@ -147,4 +152,24 @@ test("chamada em inglês fica como o Parakeet ouviu; alfabeto estranho ainda ref
   assert.equal((await transcribe(options)).text, DRIFTED);
   heard = "Привет, как дела сегодня";
   assert.equal((await transcribe(options)).text, "refeito");
+});
+
+test("quem só tem o Parakeet v3 continua pronto para ditar", async () => {
+  const modelsDir = await mkdtemp(path.join(os.tmpdir(), "local-flow-asr-test-"));
+  const parakeetCli = path.join(modelsDir, "nemo-speech.exe");
+  const { parakeet } = MODEL_CATALOG;
+  const inspect = async () =>
+    (await inspectAsrRuntime(modelsDir, { modelsDir, parakeetCli })).profiles.parakeet;
+  try {
+    await fakeModel(modelsDir, parakeet.replaces);
+    assert.equal((await inspect()).available, false, "sem o motor, o modelo não serve");
+    await writeFile(parakeetCli, "");
+    assert.deepEqual(await inspect(), {
+      available: true, name: parakeet.replaces.name, file: parakeet.replaces.file,
+    });
+    await fakeModel(modelsDir, parakeet);
+    assert.deepEqual(await inspect(), { available: true, name: parakeet.name, file: parakeet.file });
+  } finally {
+    await rm(modelsDir, { recursive: true, force: true });
+  }
 });

@@ -370,9 +370,9 @@ export function createSettingsController({
     return ollamaCheck;
   }
 
-  // Marks the voice models that are not installed. A dictation model that is
-  // not there cannot be the chosen one: the first installed model takes its
-  // place through the select, so it is saved like any other choice.
+  // Marks the voice models that are not installed. One that is not there cannot
+  // be the chosen one, for dictation or for meetings: the first installed model
+  // takes its place through the select, so it is saved like any other choice.
   // Returns how many models are installed.
   function applyProfileAvailability(profiles) {
     if (!profiles) return 0;
@@ -382,13 +382,13 @@ export function createSettingsController({
       for (const option of select.options) {
         option.disabled = !isAvailable(option);
         setNote(option, option.disabled ? NOT_INSTALLED : "");
+        option.textContent = profiles[option.value]?.name || option.textContent;
       }
-    }
-    if (ready && !profiles[profileSelect.value]?.available) {
-      const firstAvailable = [...profileSelect.options].find(isAvailable);
+      if (!ready || profiles[select.value]?.available) continue;
+      const firstAvailable = [...select.options].find(isAvailable);
       if (firstAvailable) {
-        profileSelect.value = firstAvailable.value;
-        profileSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        select.value = firstAvailable.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }
     selectPickers.sync();

@@ -33,7 +33,7 @@ test("resume as falhas do motor de transcrição", () => {
   );
   assert.equal(
     capsuleErrorLabel(
-      "Falha na transcrição: O modelo Parakeet v3 ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
+      "Falha na transcrição: O modelo Parakeet ainda não foi baixado. Baixe-o em Modelos antes de ditar.",
     ),
     "Modelo não baixado",
   );

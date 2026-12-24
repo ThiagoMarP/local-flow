@@ -10,8 +10,8 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
 ## Recursos
 
 - Captura por atalho global, com inserção automática no aplicativo ativo.
-- Transcrição offline em português com `whisper.cpp` (Small, Medium e Large V3
-  Turbo) ou Parakeet TDT 0.6B v3, no ditado e nas reuniões.
+- Transcrição offline em português com o Parakeet Ultra, o modelo recomendado, ou
+  `whisper.cpp` (Small, Medium e Large V3 Turbo), no ditado e nas reuniões.
 - Revisão opcional por LLM local via Ollama (modos limpo,
   inteligente e Prompt para IA), com retorno seguro ao texto original.
 - Limpeza rápida sem Ollama: corrige autocorreções explícitas, listas e algumas
@@ -30,7 +30,9 @@ transcrição; nas reuniões, a gravação fica no histórico local até você a
 ## Requisitos
 
 - Windows 10 ou 11 (64 bits).
-- Espaço para os modelos escolhidos: Small ~190 MB; Parakeet ~681 MB.
+- Espaço para o modelo de voz: Parakeet Ultra ~681 MB; Small ~190 MB.
+- Processador com AVX2 para o Parakeet Ultra (Intel Core desde 2013, AMD desde
+  2015). Sem ele, o aplicativo avisa e recomenda o Small.
 - Opcional: [Ollama](https://ollama.com) instalado para os modos de revisão com
   IA. Literal e Limpeza rápida funcionam sem ele; a Limpeza leve também funciona
   sem ele nos casos rápidos reconhecidos.
@@ -53,9 +55,10 @@ A forma recomendada é o instalador `.exe`. Consulte
 [docs/INSTALL.md](docs/INSTALL.md) para o passo a passo de instalação, download
 de modelos no primeiro uso e desinstalação.
 
-Na primeira execução, o aplicativo abre na página **Modelos**. Baixe pelo menos
-um: o primeiro já entra em uso, e o botão **Usar este**, na mesma página, troca o
-modelo depois. O das reuniões é escolhido à parte, em **Configurações →
+Na primeira execução, o aplicativo abre na página **Modelos**. Baixe o
+**Parakeet Ultra**, marcado como **Recomendado**: o primeiro modelo baixado já
+entra em uso, no ditado e nas reuniões. Depois, o botão **Usar este**, na mesma
+página, troca o do ditado. O das reuniões é trocado em **Configurações →
 Reuniões → Modelo de voz**.
 
 ## Uso rápido

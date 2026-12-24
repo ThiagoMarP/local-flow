@@ -12,8 +12,23 @@ const FREE_SPACE_MARGIN = 200 * 1024 * 1024;
 
 // Whisper profiles match MODEL_FILES in whisper-service.cjs. Parakeet uses a
 // separate engine. Every file is pinned to a revision, a size and a hash: a
-// resumed download is only safe when the result can be verified.
+// resumed download is only safe when the result can be verified. `replaces` is
+// the file an earlier version of the app downloaded for the same profile. The
+// panel lists the models in this order.
 const MODEL_CATALOG = Object.freeze({
+  parakeet: {
+    profile: "parakeet",
+    name: "Parakeet Ultra · veloz e preciso",
+    file: "parakeet-ultra.q8_0.gguf",
+    url: "https://huggingface.co/meaningwork/parakeet-ultra-gguf/resolve/bb2ab0a6c9ba509e28abb1d258bb74e65ec93512/parakeet-ultra.q8_0.gguf",
+    approxBytes: 714456704,
+    sha256: "e59fc6d24bfc07c904311c53f46accd51dbbbab25ec9f1faebbf89e9e3825322",
+    replaces: {
+      name: "Parakeet v3 · veloz e preciso",
+      file: "parakeet-tdt-0.6b-v3.q8_0.gguf",
+      approxBytes: 713975456,
+    },
+  },
   fast: {
     profile: "fast",
     name: "Small · rápido",
@@ -24,7 +39,7 @@ const MODEL_CATALOG = Object.freeze({
   },
   standard: {
     profile: "standard",
-    name: "Medium · padrão",
+    name: "Medium · equilibrado",
     file: "ggml-medium-q5_0.bin",
     url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin",
     approxBytes: 539212467,
@@ -38,14 +53,6 @@ const MODEL_CATALOG = Object.freeze({
     approxBytes: 574041195,
     sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
   },
-  parakeet: {
-    profile: "parakeet",
-    name: "Parakeet v3 · veloz e preciso",
-    file: "parakeet-tdt-0.6b-v3.q8_0.gguf",
-    url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/parakeet-tdt-0.6b-v3.q8_0.gguf",
-    approxBytes: 713975456,
-    sha256: "e3880d0aaaaf2c308ea2c35016b2b895c423eb3fda924c1b463d1c19b7f4d32e",
-  },
 });
 
 function resolveModelEntry(profile, catalog = MODEL_CATALOG) {
@@ -54,6 +61,18 @@ function resolveModelEntry(profile, catalog = MODEL_CATALOG) {
     throw new Error(`Perfil de modelo inválido: ${profile}`);
   }
   return entry;
+}
+
+// What runs for this entry right now: its own file, or the one it replaces for
+// as long as the new one is not here. Null when neither is complete.
+async function findInstalledModel(modelsDir, entry) {
+  for (const model of [entry, entry.replaces]) {
+    if (!model) continue;
+    const filePath = path.join(modelsDir, model.file);
+    const info = await stat(filePath).catch(() => null);
+    if (info?.isFile() && info.size === model.approxBytes) return { ...model, path: filePath };
+  }
+  return null;
 }
 
 function downloadError(code, message, cause) {
@@ -204,27 +223,35 @@ class ModelInstaller {
   async status() {
     const profiles = {};
     for (const entry of Object.values(this.catalog)) {
-      const target = path.join(this.modelsDir, entry.file);
-      let available = false;
-      let bytes = 0;
-      try {
-        const info = await stat(target);
-        bytes = info.size;
-        available = info.size === entry.approxBytes;
-      } catch {
-        available = false;
-      }
+      const installed = await findInstalledModel(this.modelsDir, entry);
+      const { name, file, approxBytes } = installed || entry;
       profiles[entry.profile] = {
         profile: entry.profile,
-        name: entry.name,
-        file: entry.file,
-        approxBytes: entry.approxBytes,
-        available,
-        bytes,
+        name,
+        file,
+        approxBytes,
+        available: Boolean(installed),
+        bytes: installed ? approxBytes : 0,
+        // What a download would bring while the replaced file is the one here.
+        update: installed && file !== entry.file
+          ? { name: entry.name, approxBytes: entry.approxBytes }
+          : null,
         downloading: this.active.has(entry.profile),
       };
     }
     return profiles;
+  }
+
+  // Deletes the files that are no longer needed because the model that replaces
+  // them was downloaded. For the start of the app: later, the engine may still
+  // have one open.
+  async removeReplaced() {
+    for (const entry of Object.values(this.catalog)) {
+      if (!entry.replaces) continue;
+      const installed = await findInstalledModel(this.modelsDir, entry);
+      if (installed?.file !== entry.file) continue;
+      await rm(path.join(this.modelsDir, entry.replaces.file), { force: true });
+    }
   }
 
   cancel(profile) {
@@ -390,5 +417,6 @@ module.exports = {
   ModelInstaller,
   ensureWritableModelsDir,
   fetchTransport,
+  findInstalledModel,
   resolveModelEntry,
 };
