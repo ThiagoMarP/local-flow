@@ -1,7 +1,7 @@
 // What everything drawn in cells shares: the ordered dither, colours as 32-bit
 // writes and the canvas they go to.
 
-// Ordered dithering, the same matrix the capsule uses.
+// Ordered dithering, with the 4x4 Bayer matrix.
 export const BAYER = Float32Array.from(
   [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
   (value) => (value + 0.5) / 16,

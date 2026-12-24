@@ -1,11 +1,14 @@
 :root {
   color-scheme: dark;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -17,43 +20,46 @@ body {
   background: transparent;
 }
 
+/* Main puts the window against the edge of the screen. The pill hangs from its
+   top, not in its middle: on a second monitor with a smaller scale, Windows can
+   make the window taller than asked. */
 body {
   display: flex;
-  justify-content: center;
   align-items: flex-start;
-  padding-top: 2px;
+  justify-content: center;
+  padding-top: 13px;
 }
 
-/* Minimal dark pill: one indicator per state. The mic badge, status
-   text, timer and recording dot are intentionally absent; each state speaks
-   for itself. */
+/* A small dark pill with five white bars. Everything else is there only when it
+   has something to say: the lock, a hint beside the bars or a notice in their
+   place (see capsule-view.js). */
 .capsule {
   display: flex;
-  gap: 8px;
+  flex: none;
+  gap: 6px;
   align-items: center;
   justify-content: center;
-  width: fit-content;
-  min-width: 36px;
   max-width: 240px;
   height: 26px;
-  padding: 2px 9px;
-  border: 1px solid #ffffff1f;
+  padding: 0 9px;
+  overflow: hidden;
   border-radius: 999px;
   background: rgba(10, 10, 12, 0.92);
-  box-shadow:
-    0 6px 15px #00000085,
-    inset 0 1px #ffffff10;
+  box-shadow: 0 0 0 1px #ffffff1f, 0 3px 10px #00000073;
   color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   user-select: none;
   transition:
-    opacity 140ms ease,
-    transform 190ms ease,
-    height 190ms ease,
-    min-width 190ms ease,
-    padding 190ms ease,
-    background-color 170ms ease,
-    border-color 170ms ease,
-    box-shadow 190ms ease;
+    opacity 150ms ease,
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 150ms ease;
+}
+
+.capsule > * {
+  flex: none;
 }
 
 /* At rest the pill is gone: it only appears once a dictation starts and fades
@@ -61,304 +67,108 @@ body {
    so the first frame of a recording never waits on Windows. */
 .capsule[data-state="idle"] {
   opacity: 0;
-  transform: translateY(-4px) scale(0.92);
+  transform: translateY(6px) scale(0.94);
 }
 
-.logo,
-.message,
-.timer,
-.rec-dot {
-  display: none;
-}
-
-.body {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-/* The voice animation is a dithered pixel mist (capsule-field.js) painted
-   behind the whole pill, edge to edge, and clipped to its rounded shape. The
-   content (lock, hints) sits on top. .wave only reserves the pill's length. */
-.capsule {
-  position: relative;
-  isolation: isolate;
-}
-
-.field {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  display: none;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  image-rendering: pixelated;
-  transition: opacity 170ms ease;
-}
-
-.wave {
-  flex: 0 0 auto;
-  width: 120px;
+.bars {
+  width: 36px;
   height: 20px;
 }
 
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #ffffff2e;
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.actions {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.act {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #ffffff3d;
-  border-radius: 50%;
-  background: #0a0a0c;
-  color: #fff;
-  cursor: pointer;
-  box-shadow: 0 6px 15px #00000085;
-}
-
-.act:hover {
-  background: #15151a;
-}
-
-/* Per-state visibility — show exactly one indicator, hide the rest. */
-.spinner,
-.wave,
-.actions {
-  display: none;
-}
-
-/* Recording, transcribing and the success pulse all share the same canvas
-   and pill size. Only the motion differs (see capsule-field.js). */
-.capsule[data-state="recording"] .field,
-.capsule[data-state="meeting"] .field,
-.capsule[data-state="processing"] .field,
-.capsule[data-state="revising"] .field,
-.capsule[data-state="success"]:not([data-manual-paste="true"]) .field {
-  display: block;
-}
-.capsule[data-state="recording"] .wave,
-.capsule[data-state="meeting"] .wave,
-.capsule[data-state="processing"] .wave,
-.capsule[data-state="revising"] .wave,
-.capsule[data-state="success"] .wave {
-  display: flex;
-}
-.capsule[data-state="recording"],
-.capsule[data-state="meeting"],
-.capsule[data-state="processing"],
-.capsule[data-state="revising"],
-.capsule[data-state="success"] {
-  padding-right: 12px;
-  padding-left: 12px;
-}
-
-/* Meeting capture reuses the exact recording pill, wave and size; it just also
-   shows the steady recording dot and the elapsed timer — a long, set-and-forget
-   capture must read as "REC" and show how long it has been running. The dot and
-   timer markup already exist in the capsule; only the meeting state reveals
-   them, so dictation stays as minimal as before. */
-.capsule[data-state="meeting"] .rec-dot,
-.capsule[data-state="meeting"] .timer {
+.lock {
   display: inline-flex;
+  margin-right: -3px;
+  color: #ffffffb8;
 }
-.rec-dot {
-  flex: 0 0 auto;
+.recording-dot {
   width: 7px;
   height: 7px;
+  margin-left: 2px;
   border-radius: 50%;
-  /* A single red accent on the otherwise monochrome pill — the universal "REC"
-     signal, requested for the meeting state. */
-  background: #ff453a;
-  animation: recpulse 1.6s ease-in-out infinite;
-}
-.timer {
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: #fff;
-  opacity: 0.82;
+  background: #ff5a50;
+  animation: recording 1.6s ease-in-out infinite;
 }
 
-@keyframes recpulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
+.hint {
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
+  animation: appear 180ms ease both;
 }
-/* Notices: the two outcomes worth reading. A dictation that ended with its
-   text only on the clipboard shows a clipboard glyph and a "Ctrl+V" keycap in
-   place of the success beat; an error shows a short phrase naming what broke,
-   plus an X to dismiss it. Both stay while the cursor rests on them. */
+.hint.urgent,
+.notice.warning {
+  color: #ffc46b;
+}
+
+/* The outcomes worth reading: a microphone that hears nothing, a text that is
+   only on the clipboard and an error. The last two take clicks and stay while
+   the cursor rests on them. */
 .notice {
-  display: none;
-  flex: 0 1 auto;
-  min-width: 0;
+  display: inline-flex;
   gap: 7px;
   align-items: center;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  animation: notice-in 160ms ease both;
+  margin: 0 2px;
+  animation: appear 180ms ease both;
 }
-.notice-icon {
-  display: none;
-  flex: 0 0 auto;
+.notice .alert {
+  color: #ff6b61;
 }
-.notice-text {
-  min-width: 0;
+.notice .label {
+  max-width: 176px;
   overflow: hidden;
+  line-height: 18px;
   text-overflow: ellipsis;
 }
-
-.capsule[data-state="error"] .notice,
-.capsule[data-state="success"][data-manual-paste="true"] .notice {
-  display: inline-flex;
-}
-.capsule[data-state="error"],
-.capsule[data-state="success"][data-manual-paste="true"] {
-  cursor: pointer;
-}
-
-.capsule[data-state="success"][data-manual-paste="true"] {
-  padding-right: 10px;
-  padding-left: 12px;
-}
-.capsule[data-state="success"][data-manual-paste="true"] .wave {
-  display: none;
-}
-.capsule[data-state="success"][data-manual-paste="true"] .notice-icon.clip {
-  display: block;
-}
-.capsule[data-state="success"][data-manual-paste="true"] .notice-text {
+.notice kbd {
+  margin-right: -2px;
   padding: 3px 6px 2px;
   border: 1px solid #ffffff47;
   border-bottom-width: 2px;
   border-radius: 6px;
+  font: inherit;
   font-size: 11.5px;
-  letter-spacing: 0.01em;
 }
-
-.capsule[data-state="error"] {
-  gap: 6px;
-  padding-right: 5px;
-  padding-left: 11px;
-}
-.capsule[data-state="error"] .body,
-.capsule[data-state="error"] .confirm {
-  display: none;
-}
-/* The one warm accent on the monochrome pill, like the meeting REC dot. */
-.capsule[data-state="error"] .notice-icon.alert {
-  display: block;
-  color: #ff6b61;
-}
-.capsule[data-state="error"] .actions {
-  display: flex;
-}
-.capsule[data-state="error"] .discard {
+.discard {
+  display: grid;
+  place-items: center;
   width: 20px;
   height: 20px;
-  border-color: transparent;
+  margin: 0 -8px 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
-  box-shadow: none;
-  opacity: 0.7;
-}
-.capsule[data-state="error"] .discard:hover {
-  background: #ffffff1f;
-  opacity: 1;
-}
-.capsule[data-state="error"]:hover,
-.capsule[data-state="success"][data-manual-paste="true"]:hover {
-  border-color: #ffffff38;
-  background: rgba(22, 22, 26, 0.94);
-}
-
-/* Locked recording (double tap, alternative shortcut, tray, panel button):
-   a small lock before the bars says "tap again to stop". While Ctrl+Win is
-   held (push-to-talk) there is no lock: releasing stops. */
-.lock {
-  display: none;
-  flex: 0 0 auto;
   color: #ffffffb8;
+  cursor: pointer;
 }
-.capsule[data-locked="true"] .lock {
-  display: block;
-}
-
-/* Recording hints. "Esc cancela" is quiet; the silent mic and the last
-   seconds before the duration limit use amber, dimming or tinting the bars so
-   the warning reads even at a glance. */
-.hint {
-  display: none;
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  animation: notice-in 160ms ease both;
-}
-.capsule[data-state="recording"]:not([data-hint=""]) .hint {
-  display: inline-flex;
-}
-.capsule[data-hint="esc"] .hint {
-  color: #ffffffa8;
-}
-.capsule[data-hint="silent"] .hint,
-.capsule[data-hint="countdown"] .hint {
-  color: #f6b94a;
-}
-.capsule[data-hint="countdown"] .hint {
-  min-width: 26px;
-  font-variant-numeric: tabular-nums;
-}
-.capsule[data-hint="silent"] .field {
-  opacity: 0.35;
-}
-/* Text over the mist keeps a dark halo so it reads on bright pixels. */
-.hint,
-.timer,
-.lock {
-  text-shadow: 0 0 4px #0a0a0c, 0 0 2px #0a0a0c;
-  filter: drop-shadow(0 0 2px #0a0a0c);
+.discard:hover {
+  background: #ffffff1f;
+  color: #fff;
 }
 
-@keyframes notice-in {
+.capsule.clickable {
+  cursor: pointer;
+}
+.capsule.clickable:hover {
+  background: rgba(30, 30, 35, 0.95);
+}
+
+@keyframes recording {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes appear {
   from {
     opacity: 0;
-    transform: translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  .capsule {
+    transition-property: opacity;
+  }
+  .capsule[data-state="idle"] {
+    transform: none;
   }
 }

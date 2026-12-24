@@ -12,88 +12,41 @@
   </head>
   <body>
     <main class="capsule" id="capsule" data-state="idle">
-      <canvas class="field" id="field" aria-hidden="true"></canvas>
-      <span class="logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none">
-          <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-          <path
-            d="M6 11a6 6 0 0 0 12 0"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
-          <line
-            x1="12"
-            y1="17"
-            x2="12"
-            y2="21"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
+      <span class="lock" id="lock" aria-hidden="true" hidden>
+        <svg viewBox="0 0 24 24" width="12" height="12">
+          <rect x="5" y="11" width="14" height="10" rx="2.5" fill="currentColor" />
+          <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
         </svg>
       </span>
+      <span class="recording-dot" id="recordingDot" aria-hidden="true" hidden></span>
+      <canvas class="bars" id="bars" aria-hidden="true"></canvas>
+      <span class="hint" id="hint" hidden></span>
 
-      <div class="body">
-        <span class="rec-dot" aria-hidden="true"></span>
-        <svg class="lock" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-          <rect x="5" y="11" width="14" height="10" rx="2.5" fill="currentColor" />
-          <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      <span class="notice warning" id="silentNotice" aria-live="polite" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M9 5.5a3 3 0 0 1 6 .5v5m-1.2 3.1A3 3 0 0 1 9 12V9M5.5 11.5a6.5 6.5 0 0 0 10.6 5M18.5 11.5a6.4 6.4 0 0 1-.4 2.2M12 18v3M3.5 3.5l17 17" />
         </svg>
-        <span class="spinner" aria-hidden="true"></span>
-        <div class="wave" aria-hidden="true"></div>
-        <span class="hint" id="hint" aria-live="polite"></span>
-        <span class="message" id="message">Pronto</span>
-        <span class="timer" id="timer">00:00</span>
-      </div>
-
-      <span class="notice" aria-live="polite">
-        <svg class="notice-icon clip" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-          <rect x="5" y="4.5" width="14" height="16.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" />
+        Microfone sem som
+      </span>
+      <span class="notice" id="pasteNotice" aria-live="polite" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <rect x="5" y="4.5" width="14" height="16.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2" />
           <rect x="8.5" y="2.5" width="7" height="4" rx="1.2" fill="currentColor" />
         </svg>
-        <svg class="notice-icon alert" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
-          <path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-          <circle cx="12" cy="16.4" r="1.25" fill="currentColor" />
-        </svg>
-        <span class="notice-text" id="noticeText"></span>
+        <kbd>Ctrl+V</kbd>
       </span>
-
-      <div class="actions">
-        <button
-          class="act discard"
-          id="discardButton"
-          type="button"
-          aria-label="Descartar"
-        >
-          <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
-            <path
-              d="M6 6l12 12M18 6L6 18"
-              stroke="currentColor"
-              stroke-width="2.4"
-              stroke-linecap="round"
-            />
+      <span class="notice" id="errorNotice" aria-live="polite" hidden>
+        <svg class="alert" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7.5v5.5M12 16.4v.01" />
+        </svg>
+        <span class="label" id="errorLabel"></span>
+        <button class="discard" id="discardButton" type="button" aria-label="Descartar">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <button
-          class="act confirm"
-          id="confirmButton"
-          type="button"
-          aria-label="Confirmar"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path
-              d="M5 12.5l4.5 4.5L19 7"
-              stroke="currentColor"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              fill="none"
-            />
-          </svg>
-        </button>
-      </div>
+      </span>
     </main>
     <script type="module" src="./capsule.js"></script>
   </body>

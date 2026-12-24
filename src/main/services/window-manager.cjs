@@ -11,9 +11,11 @@ const { normalizeUiState } = require("../ui-state.cjs");
 const { buildTrayTemplate } = require("../tray-menu.cjs");
 
 // Wide enough for a short error phrase. The window is click-through outside
-// the pill, so the extra transparent width costs nothing.
+// the pill, so the extra transparent width costs nothing. The pill is 26 px
+// tall and 13 px below the top of it: 13 px from the edge of the screen, be it
+// the top or the bottom one.
 const CAPSULE_WIDTH = 248;
-const CAPSULE_HEIGHT = 78;
+const CAPSULE_HEIGHT = 52;
 const SUCCESS_HIDE_MS = 700;
 // Long enough to read "Ctrl+V" or a short error without hovering.
 const MANUAL_PASTE_HIDE_MS = 1600;
@@ -74,6 +76,7 @@ class WindowManager {
     this.capsuleCursorPoll = null;
     this.followCursorDisplay = false;
     this.capsuleDisplayId = null;
+    this.capsuleAnchor = "bottom";
     this.lastCapsuleBounds = null;
     this.capsuleHoverable = false;
     this.capsuleHovered = false;
@@ -281,8 +284,7 @@ class WindowManager {
     capsule.webContents.once("did-finish-load", () => {
       if (capsule.isDestroyed()) return;
       capsule.webContents.send("ui:state", this.currentUiState);
-      // Always visible: at rest it's a thin line at the top, growing into the
-      // full pill while recording/transcribing.
+      // The window is always shown; at rest the page draws nothing in it.
       if (!this.automatedRun) capsule.showInactive();
       this.onCapsuleReady?.(capsule);
     });
@@ -421,8 +423,8 @@ class WindowManager {
     const bounds = calculateCapsuleBounds(display.workArea, {
       width: CAPSULE_WIDTH,
       height: CAPSULE_HEIGHT,
-      margin: 2,
-      anchor: "top",
+      margin: 0,
+      anchor: this.capsuleAnchor,
     });
     const previous = this.lastCapsuleBounds;
     if (force || !previous || Object.keys(bounds).some((key) => bounds[key] !== previous[key])) {
@@ -430,6 +432,17 @@ class WindowManager {
       this.lastCapsuleBounds = bounds;
     }
     this.capsuleDisplayId = display.id;
+  }
+
+  // A dictation shows at the bottom, near the text. A meeting shows at the top,
+  // until its transcription ends: Meet and Zoom have their buttons at the
+  // bottom. Going idle moves nothing, so the pill fades out where it was.
+  updateCapsuleAnchor(previousState) {
+    const { state } = this.currentUiState;
+    if (state === "meeting") this.capsuleAnchor = "top";
+    else if (state === "recording" || (previousState === "idle" && state !== "idle")) {
+      this.capsuleAnchor = "bottom";
+    }
   }
 
   updateCursorTracking() {
@@ -509,6 +522,7 @@ class WindowManager {
       ...payload,
       profile: payload?.profile || this.activeProfile,
     });
+    this.updateCapsuleAnchor(previousState);
     this.updateCursorTracking();
     // setProfile rebuilds the tray, which also picks up the dictation state.
     this.setProfile(this.currentUiState.profile);
