@@ -85,9 +85,9 @@ class ParakeetServer {
     throwIfAborted(signal);
     this.inFlight += 1;
     this.clearIdleTimer();
-    const requestSignal = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-      : AbortSignal.timeout(timeoutMs);
+    // It throws on a fraction, and a meeting's limit comes from its length.
+    const limit = AbortSignal.timeout(Math.ceil(timeoutMs));
+    const requestSignal = signal ? AbortSignal.any([signal, limit]) : limit;
     try {
       const form = new FormData();
       form.append("file", new Blob([wavBuffer], { type: "audio/wav" }), "audio.wav");
