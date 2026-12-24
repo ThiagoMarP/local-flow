@@ -16,8 +16,9 @@ const {
   REVISION_MODES,
   normalizeModel,
 } = require("./revision-service.cjs");
+const { AUTO_MODEL } = require("./meeting-summary-service.cjs");
 
-const SETTINGS_VERSION = 9;
+const SETTINGS_VERSION = 10;
 const ALLOWED_PROFILES = new Set(["fast", "standard", "accurate", "parakeet"]);
 // Parakeet reports per-word timestamps (verbose_json / --json), which meetings
 // need to interleave the two speakers, so it is valid here too.
@@ -64,7 +65,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   // Reunião tem modelo próprio (independente do ditado) e o LLM do resumo
   // separado. O padrão é o mesmo do ditado: um download só apronta os dois.
   meetingProfile: "parakeet",
-  meetingSummaryModel: DEFAULT_MODEL,
+  meetingSummaryModel: AUTO_MODEL,
   nativeHotkey: true,
   microphoneId: "default",
   autoPaste: true,
@@ -205,11 +206,17 @@ function normalizeSettings(value = {}) {
 
 // Until version 8 "Iniciar minimizado" had no effect: starting with Windows was
 // always hidden. Whoever relies on that keeps it now that the switch works.
+//
+// Until version 9 the summary used the small default model unless another one
+// was picked, even with a much better one installed. "auto" picks the best.
 function migrateSettings(stored) {
-  if (!(Number(stored.version) >= 9) && stored.launchAtLogin === true) {
-    return { ...stored, startMinimized: true };
+  const version = Number(stored.version) || 0;
+  const next = { ...stored };
+  if (version < 9 && stored.launchAtLogin === true) next.startMinimized = true;
+  if (version < 10 && stored.meetingSummaryModel === DEFAULT_MODEL) {
+    next.meetingSummaryModel = AUTO_MODEL;
   }
-  return stored;
+  return next;
 }
 
 function publicSettings(settings) {

@@ -287,3 +287,34 @@ ela ficaria sobre eles a reunião inteira.
 A pílula é presa ao topo da janela dela, não ao meio. Num segundo monitor com
 escala menor, o Windows faz a janela mais alta do que o pedido (71 px em vez
 de 52), e a pílula sairia do lugar.
+
+## 2026-12-24: Por que as reuniões saíam ruins, e o que mudou
+
+Gravações reais de reuniões foram transcritas de novo e comparadas com um
+segundo motor (Cohere Nano) como opinião independente. É diferença entre dois
+motores, não erro medido contra um texto certo:
+
+| Reunião de 10 minutos | Palavras | Diferença |
+|---|---:|---:|
+| Microfone, Parakeet v3 | 338 | 44,9% |
+| Microfone, Parakeet Ultra | 506 | 14,6% |
+| Chamada, Parakeet v3 | | 7,7% |
+| Chamada, Parakeet Ultra | | 8,0% |
+
+O modelo antigo perdia um terço da fala do microfone, e o resumo saía do que
+sobrava. Cortar o áudio em pedaços menores, ou no silêncio, quase não mudou o
+resultado do Ultra (de 11,7% a 14,6% no microfone), e um dos cortes inventou uma
+fala. **A janela de 2 minutos fica.**
+
+- **Transcrever de novo** aparece também em reunião pronta, para refazer as
+  antigas com o modelo atual. Uma tentativa com mais falhas que a anterior é
+  descartada.
+- As **substituições e o dicionário** do ditado valem para a reunião.
+- **O Ollama abre sozinho** para o resumo e fecha um minuto depois. Antes, com
+  ele fechado, a reunião ficava sem resumo. Um Ollama que já estava aberto não é
+  tocado.
+- **Modelo do resumo automático:** usa o melhor instalado entre Qwen3.5 9B,
+  Qwen3.5 4B e Qwen2.5 3B. Na mesma reunião, o 3B inverteu uma decisão, o 4B
+  acertou o assunto e o 9B acertou também quem ficou com cada tarefa. No
+  processador levaram 68, 156 e 274 segundos. Se o melhor passar do tempo, o
+  menor assume. Quem tinha o 3B, que era o padrão, passa para o automático.

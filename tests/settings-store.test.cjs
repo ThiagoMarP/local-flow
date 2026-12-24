@@ -98,7 +98,7 @@ test("recupera JSON inválido e cria backup", async () => {
   const value = await store.load();
   assert.deepEqual(value, DEFAULT_SETTINGS);
   const saved = JSON.parse(await readFile(filePath, "utf8"));
-  assert.equal(saved.version, 9);
+  assert.equal(saved.version, 10);
 });
 
 test("migra configurações da versão anterior", async () => {
@@ -112,7 +112,7 @@ test("migra configurações da versão anterior", async () => {
   const store = new SettingsStore({ filePath });
   await store.load();
   const saved = JSON.parse(await readFile(filePath, "utf8"));
-  assert.equal(saved.version, 9);
+  assert.equal(saved.version, 10);
   assert.equal(saved.profile, "fast");
   assert.equal(saved.revisionMode, "literal");
   assert.equal(saved.writingProfile, "neutral");
@@ -271,5 +271,18 @@ test("quem já iniciava com o Windows continua iniciando oculto", async () => {
     const { filePath } = await settingsFile(stored);
     const store = new SettingsStore({ filePath });
     assert.equal((await store.load()).startMinimized, expected);
+  }
+});
+
+test("o modelo de resumo que era o padrão antigo vira automático", async () => {
+  const cases = [
+    [{ version: 9, meetingSummaryModel: "qwen2.5:3b" }, "auto"],
+    [{ version: 9, meetingSummaryModel: "qwen3.5:4b" }, "qwen3.5:4b"],
+    [{ version: 10, meetingSummaryModel: "qwen2.5:3b" }, "qwen2.5:3b"],
+    [{ version: 9 }, "auto"],
+  ];
+  for (const [stored, expected] of cases) {
+    const { filePath } = await settingsFile(stored);
+    assert.equal((await new SettingsStore({ filePath }).load()).meetingSummaryModel, expected);
   }
 });

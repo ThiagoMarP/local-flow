@@ -12,7 +12,7 @@ const PREVIOUS_KEPT_MESSAGE =
 // reason meeting-summary-service reports.
 function summaryFailureMessage(reason) {
   if (reason === "ollama-unavailable") {
-    return "O Ollama está fechado. Abra o Ollama e tente de novo.";
+    return "O Ollama não respondeu. Confira se ele está instalado e tente de novo.";
   }
   if (reason === "timeout") {
     return "O modelo demorou demais para resumir. Tente de novo ou escolha um modelo menor em Configurações → Reuniões.";
@@ -46,6 +46,8 @@ class MeetingController {
     isDictationBusy,
     isDictationRecording,
     isModelInstalled = async () => true,
+    // Opens Ollama while a summary needs it.
+    withOllama = (work) => work(),
   }) {
     this.windowManager = windowManager;
     this.settingsStore = settingsStore;
@@ -60,6 +62,7 @@ class MeetingController {
     this.isDictationBusy = isDictationBusy;
     this.isDictationRecording = isDictationRecording;
     this.isModelInstalled = isModelInstalled;
+    this.withOllama = withOllama;
 
     this.capturing = false;
     this.stopping = false;
@@ -197,10 +200,11 @@ class MeetingController {
   // Summaries run one at a time: Ollama would queue them anyway, and the wait
   // would count against each request's time limit.
   runSummary(id, transcript) {
-    const run = this.summaryQueue.then(() => this.meetingSummaryService.summarize(transcript, {
-      model: this.settingsStore.get().meetingSummaryModel,
-      onProgress: (progress) => this.publishProgress(id, "summarizing", progress),
-    }));
+    const run = this.summaryQueue.then(() => this.withOllama(() =>
+      this.meetingSummaryService.summarize(transcript, {
+        model: this.settingsStore.get().meetingSummaryModel,
+        onProgress: (progress) => this.publishProgress(id, "summarizing", progress),
+      })));
     this.summaryQueue = run.catch(() => {});
     return run;
   }
@@ -233,8 +237,8 @@ class MeetingController {
     }
   }
 
-  // "Tentar transcrever de novo": back through the same queue, from the audio
-  // still on disk. Resolves as soon as the meeting is queued.
+  // "Transcrever de novo": back through the same queue, from the audio still on
+  // disk. Also for a finished meeting, which a better model can redo. Resolves as soon as the meeting is queued.
   async retryTranscription(id) {
     if (this.retrying.has(id)) throw new Error("Esta reunião já está sendo processada.");
     this.retrying.add(id);
@@ -301,13 +305,14 @@ class MeetingController {
   }
 
   async transcribe({ id, dir, chunkCount, previous }) {
-    const { meetingProfile: profile, vocabulary } = this.settingsStore.get();
+    const { meetingProfile: profile, vocabulary, replacements } = this.settingsStore.get();
     const meeting = await this.meetingService.runFromChunkFiles({
       dir,
       chunkCount,
       profile,
       threads: os.cpus().length,
       vocabulary,
+      replacements,
       onProgress: (progress) => this.publishProgress(id, "transcribing", progress),
     });
     const failures = meeting.failures || [];
@@ -363,7 +368,7 @@ class MeetingController {
     if (!result && previous) {
       await this.meetingCaptureStore.finish(id, { ...previous, transcribed: true, previous: null });
       this.conclude(id, { status: "partial", capsule: "error",
-        message: PREVIOUS_KEPT_MESSAGE, capsuleMessage: "Transcrição parcial da reunião" });
+        message: PREVIOUS_KEPT_MESSAGE, capsuleMessage: "Transcrição anterior mantida" });
       return;
     }
     if (!result) {

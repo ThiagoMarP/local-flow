@@ -179,3 +179,41 @@ test("o pedido ao Ollama não passa pelo fetch do Node", async () => {
   const closed = new MeetingSummaryService({ endpoint: "http://127.0.0.1:1" });
   assert.strictEqual((await closed.summarize("[Você] oi")).reason, "ollama-unavailable");
 });
+
+test("modelo automático usa o melhor instalado", async () => {
+  const chosen = async (installed) => {
+    let model;
+    const service = new MeetingSummaryService({ fetchImpl: async (url, options) => {
+      if (url.endsWith("/api/tags")) {
+        if (!installed) throw new TypeError("fetch failed");
+        return { ok: true, json: async () => ({ models: installed.map((name) => ({ name })) }) };
+      }
+      ({ model } = JSON.parse(options.body));
+      return { ok: true, json: async () => ({ response: MINUTES }) };
+    } });
+    const out = await service.summarize("[Você] oi", { model: "auto" });
+    assert.strictEqual(out.model, model);
+    return model;
+  };
+  assert.strictEqual(await chosen(["qwen2.5:3b", "qwen3.5:4b", "llama3:8b"]), "qwen3.5:4b");
+  assert.strictEqual(await chosen(["llama3:8b"]), "llama3:8b");
+  assert.strictEqual(await chosen([]), "qwen2.5:3b");
+  assert.strictEqual(await chosen(null), "qwen2.5:3b");
+});
+
+test("no automático, um modelo lento demais dá lugar ao menor", async () => {
+  const asked = [];
+  const service = new MeetingSummaryService({ fetchImpl: async (url, options) => {
+    if (url.endsWith("/api/tags")) {
+      return { ok: true, json: async () => ({ models: [{ name: "qwen3.5:9b" }, { name: "qwen3.5:4b" }] }) };
+    }
+    const { model } = JSON.parse(options.body);
+    asked.push(model);
+    if (model === "qwen3.5:9b") throw Object.assign(new Error("lento"), { name: "AbortError" });
+    return { ok: true, json: async () => ({ response: MINUTES }) };
+  } });
+  const out = await service.summarize("[Você] oi", { model: "auto" });
+  assert.deepStrictEqual(asked, ["qwen3.5:9b", "qwen3.5:4b"]);
+  assert.strictEqual(out.applied, true);
+  assert.strictEqual(out.model, "qwen3.5:4b");
+});

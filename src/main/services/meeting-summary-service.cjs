@@ -17,6 +17,10 @@ const {
 const DEFAULT_ENDPOINT = "http://127.0.0.1:11434";
 const DEFAULT_MODEL = "qwen2.5:3b";
 const DEFAULT_TIMEOUT_MS = 45000;
+// "auto" uses the best of these that is installed, best first.
+const AUTO_MODEL = "auto";
+const PREFERRED_MODELS = ["qwen3.5:9b", "qwen3.5:4b", DEFAULT_MODEL];
+const LIST_TIMEOUT_MS = 5000;
 
 // Summaries run in the background on a small local model, often on the CPU.
 // Up to about 25 minutes of speech goes in one request. A longer meeting is
@@ -132,7 +136,9 @@ const SYSTEM_PROMPT = [
   "1. NÃO invente informações (zero alucinação). Baseie-se APENAS no texto fornecido.",
   "2. Se uma seção não tiver conteúdo correspondente, mantenha o título e escreva: Não aplicável para esta reunião.",
   "3. Em Decisões, se nada foi decidido, escreva: Nenhuma decisão formal foi registrada nesta sessão.",
-  "4. Tom profissional e direto. Responda SOMENTE com a ata em Markdown, sem nenhum comentário antes ou depois.",
+  "4. A gravação pode continuar depois que a reunião acaba. Ignore o que vier depois da despedida e não tiver relação com a reunião, como um vídeo ou outra conversa.",
+  "5. Em cada próximo passo, o responsável é quem disse que vai fazer. Se [Chamada] disse 'eu te mando', é da Chamada; se [Você] disse 'eu vou ver', é de Você.",
+  "6. Tom profissional e direto. Responda SOMENTE com a ata em Markdown, sem nenhum comentário antes ou depois.",
 ].join("\n");
 
 const NOTES_PROMPT = [
@@ -225,6 +231,23 @@ class MeetingSummaryService {
     };
   }
 
+  // Best first. With no answer from Ollama the summary itself will say what is
+  // wrong.
+  async autoModels() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
+    try {
+      const response = await this.fetch(`${this.endpoint}/api/tags`, { signal: controller.signal });
+      const installed = ((await response.json())?.models || []).map((item) => item?.name);
+      const preferred = PREFERRED_MODELS.filter((model) => installed.includes(model));
+      return preferred.length ? preferred : [normalizeModel(installed[0], this.defaultModel)];
+    } catch {
+      return [this.defaultModel];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // One request to Ollama: { text } or { reason }.
   async ask({ model, system, prompt, budget, timeoutMs, numPredict }) {
     const controller = new AbortController();
@@ -282,7 +305,20 @@ class MeetingSummaryService {
     return answer;
   }
 
-  async summarize(
+  async summarize(transcript, options = {}) {
+    if (options.model !== AUTO_MODEL || !normalizeText(transcript)) {
+      return this.summarizeWith(transcript, options);
+    }
+    let summary;
+    for (const model of await this.autoModels()) {
+      summary = await this.summarizeWith(transcript, { ...options, model });
+      // Too slow for this computer: a smaller model still gives a summary.
+      if (summary.reason !== "timeout") break;
+    }
+    return summary;
+  }
+
+  async summarizeWith(
     transcript,
     { model = this.defaultModel, timeoutMs = this.timeoutMs, onProgress = () => {} } = {},
   ) {
@@ -371,6 +407,7 @@ class MeetingSummaryService {
 }
 
 module.exports = {
+  AUTO_MODEL,
   DEFAULT_ENDPOINT,
   DEFAULT_MODEL,
   DEFAULT_TIMEOUT_MS,

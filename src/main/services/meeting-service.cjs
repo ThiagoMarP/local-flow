@@ -9,6 +9,8 @@ const { readFile } = require("node:fs/promises");
 const path = require("node:path");
 const { MAX_CHUNK_BYTES, chunkName, validChunk } = require("./meeting-capture-store.cjs");
 const { withFileRetry } = require("./meeting-files.cjs");
+const { PersonalizationService, normalizeReplacements } = require("./personalization-service.cjs");
+const { correctVocabulary } = require("./vocabulary-corrector.cjs");
 
 // Twelve 10-second capture blocks per inference keeps each Whisper input near
 // two minutes while keeping capture memory and restart loss much smaller.
@@ -185,8 +187,25 @@ function buildLabeledTranscript(streams, labels = DEFAULT_LABELS) {
   return {
     segments: ordered,
     turns: turns.map(({ lastText, ...turn }) => turn),
-    text: turns.map((turn) => `[${turn.label}] ${turn.text}`).join("\n"),
+    text: transcriptOf(turns),
   };
+}
+
+// The user's own replacements and the spelling of the personal dictionary, as in
+// a dictation. On whole turns, so a term split between two segments is found.
+function correctTurns(turns, { replacements = [], vocabulary = [] }) {
+  const personalization = new PersonalizationService();
+  const protectedTexts = normalizeReplacements(replacements).map((rule) => rule.to);
+  return turns
+    .map((turn) => {
+      const { text } = personalization.applyReplacements(turn.text, replacements);
+      return { ...turn, text: correctVocabulary(text, vocabulary, { protectedTexts }).text };
+    })
+    .filter((turn) => turn.text);
+}
+
+function transcriptOf(turns) {
+  return turns.map((turn) => `[${turn.label}] ${turn.text}`).join("\n");
 }
 
 class MeetingService {
@@ -277,6 +296,7 @@ class MeetingService {
     profile = "standard",
     threads,
     vocabulary = [],
+    replacements = [],
     onProgress = () => {},
   }) {
     const startedAt = Date.now();
@@ -348,7 +368,8 @@ class MeetingService {
       error.failures = failures;
       throw error;
     }
-    return { transcript: labeled.text, turns: labeled.turns, segments: labeled.segments,
+    const turns = correctTurns(labeled.turns, { replacements, vocabulary });
+    return { transcript: transcriptOf(turns), turns, segments: labeled.segments,
       elapsedMs: Date.now() - startedAt, durationSeconds: offsetMs / 1000,
       partial: failures.length > 0, failures };
   }

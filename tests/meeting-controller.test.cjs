@@ -46,7 +46,7 @@ test("Ollama fechado vira mensagem clara e nada é gravado", async () => {
     meeting: done,
     summarize: () => ({ applied: false, reason: "ollama-unavailable" }),
   });
-  await assert.rejects(controller.regenerateSummary("m1"), /Ollama está fechado/);
+  await assert.rejects(controller.regenerateSummary("m1"), /Ollama não respondeu/);
   assert.equal(calls.saved.length, 0);
 });
 
@@ -77,7 +77,7 @@ test("dois pedidos para a mesma reunião não rodam juntos", async () => {
 });
 
 test("mensagens de falha dizem o que fazer", () => {
-  assert.match(summaryFailureMessage("ollama-unavailable"), /Abra o Ollama/);
+  assert.match(summaryFailureMessage("ollama-unavailable"), /está instalado/);
   assert.match(summaryFailureMessage("timeout"), /demorou demais/);
   assert.match(summaryFailureMessage("ollama-http-404"), /modelo/);
   assert.match(summaryFailureMessage("invalid-response"), /Tente de novo/);

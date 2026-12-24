@@ -300,7 +300,7 @@ export function createSettingsController({
     revisionModelCount = installed.length;
     const models = [...new Set([
       selectedModel,
-      meetingSummaryModel,
+      meetingSummaryModel === "auto" ? "" : meetingSummaryModel,
       ...installed,
     ].filter(Boolean))];
     // Offline, nobody knows what is installed: say nothing about it.
@@ -314,7 +314,10 @@ export function createSettingsController({
       });
     revisionModelSelect.replaceChildren(...buildOptions());
     revisionModelSelect.value = selectedModel;
-    meetingSummaryModelSelect.replaceChildren(...buildOptions());
+    meetingSummaryModelSelect.replaceChildren(
+      buildOption("auto", "Automático · o melhor instalado"),
+      ...buildOptions(),
+    );
     meetingSummaryModelSelect.value = meetingSummaryModel;
     syncRevisionControls();
   }

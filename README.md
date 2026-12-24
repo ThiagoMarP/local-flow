@@ -83,6 +83,12 @@ falhar, **Tentar de novo** aproveita a mesma fala.
 Na página **Reuniões**, use **Gravar reunião** e **Parar reunião**; o áudio é
 salvo em blocos locais e a transcrição continua em segundo plano. Se o aplicativo
 for interrompido, ele tenta processar os blocos já salvos na próxima abertura.
+
+O resumo é feito pelo Ollama. Se ele estiver fechado, o aplicativo o abre só para
+isso e fecha em seguida. Em **Automático**, usa o melhor modelo instalado entre
+`qwen3.5:9b`, `qwen3.5:4b` e `qwen2.5:3b`. Uma reunião antiga pode ser refeita com
+o modelo de voz atual em **Transcrever de novo**, no cartão dela.
+
 Para transcrever reuniões, instale o modelo escolhido para elas nas
 configurações.
 

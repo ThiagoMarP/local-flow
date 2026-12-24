@@ -41,6 +41,7 @@ const {
   MeetingSummaryService,
 } = require("./services/meeting-summary-service.cjs");
 const { MeetingStore } = require("./services/meeting-store.cjs");
+const { OllamaRunner } = require("./services/ollama-runner.cjs");
 const { MeetingCaptureStore } = require("./services/meeting-capture-store.cjs");
 const { UsageStore } = require("./services/usage-store.cjs");
 const { WindowManager } = require("./services/window-manager.cjs");
@@ -81,6 +82,7 @@ let windowManager;
 let testHarness;
 let dictation;
 let meetings;
+let ollamaRunner;
 let shortcuts;
 let shortcutController;
 let hotkeyTrigger;
@@ -408,6 +410,7 @@ app.whenReady().then(async () => {
     endpoint: process.env.LOCAL_FLOW_REVISION_ENDPOINT,
     defaultModel: settings.revisionModel,
   });
+  ollamaRunner = new OllamaRunner({ endpoint: meetingSummaryService.endpoint, logger });
   const modelInstaller = new ModelInstaller({ modelsDir: appPaths.modelsDir });
   const historyStore = new TranscriptionHistoryStore({
     filePath: path.join(app.getPath("userData"), "transcription-history.json"),
@@ -568,6 +571,7 @@ app.whenReady().then(async () => {
     getActiveProfile: () => activeProfile,
     isDictationBusy: () => dictation.isBusy(),
     isDictationRecording: () => dictation.isRecording(),
+    withOllama: (work) => ollamaRunner.use(work),
     // The Whisper profiles only check the model file; the engine counts too.
     isModelInstalled: async (profile) => {
       const runtime = await inspectAsrRuntime(projectRoot, appPaths);
@@ -742,6 +746,7 @@ app.on("will-quit", () => {
   hotkeyTrigger?.listener.dispose();
   windowsBridge?.dispose();
   parakeetServer.dispose();
+  ollamaRunner?.stop();
   logger?.flush();
 });
 app.on("window-all-closed", () => {
